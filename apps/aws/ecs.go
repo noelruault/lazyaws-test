@@ -107,6 +107,18 @@ type ECSLogStream struct {
 	Events    []ECSLogEvent
 }
 
+// ECSClusterData aggregates multiple ECS sections for a cluster.
+type ECSClusterData struct {
+	Services       []ECSService
+	Tasks          []ECSTask
+	Infrastructure []string
+	Metrics        []string
+	Scheduled      []string
+	Configuration  []string
+	EventHistory   []string
+	Tags           map[string]string
+}
+
 // ListECSClusters returns ECS cluster summaries (name, status, counts).
 func (c *Client) ListECSClusters(ctx context.Context) ([]ECSCluster, error) {
 	if c.ECS == nil {
@@ -406,6 +418,113 @@ func (c *Client) GetECSTaskLogs(ctx context.Context, clusterName, taskArn string
 	}
 
 	return streams, nil
+}
+
+// LoadECSClusterData loads multiple sections for a cluster (best-effort, lightweight).
+func (c *Client) LoadECSClusterData(ctx context.Context, clusterName string) (*ECSClusterData, error) {
+	if c.ECS == nil {
+		return nil, fmt.Errorf("ECS client not initialized")
+	}
+
+	data := &ECSClusterData{
+		Tags: map[string]string{},
+	}
+
+	// Services (limited)
+	services, err := c.ListECSServices(ctx, clusterName)
+	if err == nil {
+		if len(services) > 15 {
+			services = services[:15]
+		}
+		data.Services = services
+	}
+
+	// Tasks (for first service if available)
+	if len(data.Services) > 0 {
+		tasks, err := c.ListECSTasks(ctx, clusterName, data.Services[0].Name)
+		if err == nil {
+			if len(tasks) > 20 {
+				tasks = tasks[:20]
+			}
+			data.Tasks = tasks
+		}
+	}
+
+	// Infrastructure (container instances summary)
+	if infra, err := c.listContainerInstancesSummary(ctx, clusterName); err == nil {
+		data.Infrastructure = infra
+	}
+
+	// Tags (best-effort via resourcegroupstaggingapi if available)
+	if tags, err := c.listClusterTags(ctx, clusterName); err == nil {
+		data.Tags = tags
+	}
+
+	// Placeholders for sections not yet implemented
+	if len(data.Metrics) == 0 {
+		data.Metrics = []string{"Metrics: not collected in this preview"}
+	}
+	if len(data.Scheduled) == 0 {
+		data.Scheduled = []string{"Scheduled tasks: not collected in this preview"}
+	}
+	if len(data.Configuration) == 0 {
+		data.Configuration = []string{"Configuration: not collected in this preview"}
+	}
+	if len(data.EventHistory) == 0 {
+		data.EventHistory = []string{"Event history: not collected in this preview"}
+	}
+
+	return data, nil
+}
+
+func (c *Client) listContainerInstancesSummary(ctx context.Context, clusterName string) ([]string, error) {
+	if c.ECS == nil {
+		return nil, fmt.Errorf("ECS client not initialized")
+	}
+	out, err := c.ECS.ListContainerInstances(ctx, &ecs.ListContainerInstancesInput{
+		Cluster: &clusterName,
+	})
+	if err != nil || len(out.ContainerInstanceArns) == 0 {
+		return nil, err
+	}
+	desc, err := c.ECS.DescribeContainerInstances(ctx, &ecs.DescribeContainerInstancesInput{
+		Cluster:            &clusterName,
+		ContainerInstances: out.ContainerInstanceArns,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var lines []string
+	for _, ci := range desc.ContainerInstances {
+		status := getString(ci.Status)
+		ec2ID := getString(ci.Ec2InstanceId)
+		line := fmt.Sprintf("%s (%s) running:%d pending:%d", ec2ID, status, ci.RunningTasksCount, ci.PendingTasksCount)
+		lines = append(lines, line)
+	}
+	return lines, nil
+}
+
+func (c *Client) listClusterTags(ctx context.Context, clusterName string) (map[string]string, error) {
+	if c.ECS == nil {
+		return nil, fmt.Errorf("ECS client not initialized")
+	}
+	out, err := c.ECS.DescribeClusters(ctx, &ecs.DescribeClustersInput{
+		Clusters: []string{clusterName},
+		Include:  []ecsTypes.ClusterField{ecsTypes.ClusterFieldTags},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(out.Clusters) == 0 {
+		return map[string]string{}, nil
+	}
+	tags := map[string]string{}
+	for _, t := range out.Clusters[0].Tags {
+		if t.Key != nil && t.Value != nil {
+			tags[*t.Key] = *t.Value
+		}
+	}
+	return tags, nil
 }
 
 func (c *Client) fetchLogEvents(ctx context.Context, group, stream string, limit int32) ([]ECSLogEvent, error) {

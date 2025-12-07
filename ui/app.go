@@ -78,6 +78,12 @@ type ecsTasksLoadedMsg struct {
 	err     error
 }
 
+type ecsDetailsLoadedMsg struct {
+	cluster string
+	data    *awsapp.ECSClusterData
+	err     error
+}
+
 type model struct {
 	tabs            []appTab
 	activeIdx       int
@@ -91,13 +97,16 @@ type model struct {
 	currentProfile  string
 	helpText        string
 
-	ecsClusters []awsapp.ECSCluster
-	ecsServices map[string][]awsapp.ECSService
-	ecsTasks    map[string]map[string][]awsapp.ECSTask
-	ecsLevel    int   // 0=clusters,1=services,2=tasks
-	ecsSelected []int // per level
-	ecsLoading  bool
-	ecsErr      error
+	ecsClusters        []awsapp.ECSCluster
+	ecsServices        map[string][]awsapp.ECSService
+	ecsTasks           map[string]map[string][]awsapp.ECSTask
+	ecsDetails         map[string]*awsapp.ECSClusterData
+	ecsLevel           int   // 0=clusters,1=services,2=tasks
+	ecsSelected        []int // per level
+	ecsLoading         bool
+	ecsErr             error
+	ecsSelectedCluster string
+	ecsDetailTab       int
 
 	services map[appTab]serviceResult
 	loading  map[appTab]bool
@@ -127,6 +136,8 @@ func initialModel(cfg config.Config) model {
 		ecsServices:     map[string][]awsapp.ECSService{},
 		ecsTasks:        map[string]map[string][]awsapp.ECSTask{},
 		ecsSelected:     []int{0, 0, 0},
+		ecsDetails:      map[string]*awsapp.ECSClusterData{},
+		ecsDetailTab:    0,
 	}
 
 	return m
@@ -180,6 +191,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.activeIdx = (m.activeIdx - 1 + len(m.tabs)) % len(m.tabs)
 			return m, m.ensureLoaded(m.tabs[m.activeIdx])
+		case tea.KeyTab:
+			if m.tabs[m.activeIdx] == tabECS {
+				m.shiftECSDetailTab(1)
+				return m, nil
+			}
+		case tea.KeyShiftTab:
+			if m.tabs[m.activeIdx] == tabECS {
+				m.shiftECSDetailTab(-1)
+				return m, nil
+			}
 		case tea.KeyBackspace:
 			if m.tabs[m.activeIdx] == tabECS && m.ecsLevel > 0 {
 				m.ecsLevel--
@@ -293,6 +314,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.ecsSelected[2] = 0
 			m.ecsLevel = 2
 		}
+	case ecsDetailsLoadedMsg:
+		m.ecsLoading = false
+		m.ecsErr = msg.err
+		if msg.err == nil {
+			if m.ecsDetails == nil {
+				m.ecsDetails = map[string]*awsapp.ECSClusterData{}
+			}
+			m.ecsDetails[msg.cluster] = msg.data
+			m.ecsSelectedCluster = msg.cluster
+		}
 	}
 
 	return m, nil
@@ -396,6 +427,14 @@ func defaultHelpText() string {
 }
 
 // ECS helpers and view
+func (m *model) shiftECSDetailTab(delta int) {
+	tabs := len(ecsDetailTabs)
+	if tabs == 0 {
+		return
+	}
+	m.ecsDetailTab = (m.ecsDetailTab + delta + tabs) % tabs
+}
+
 func (m model) ecsMove(delta int) {
 	listLen := m.ecsCurrentListLength()
 	if listLen == 0 {
@@ -413,9 +452,9 @@ func (m model) ecsEnter() tea.Cmd {
 		}
 		if _, ok := m.ecsServices[cluster]; ok {
 			m.ecsLevel = 1
-			return nil
+			return m.loadECSDetailsCmd(cluster)
 		}
-		return m.loadECSServicesCmd(cluster)
+		return tea.Batch(m.loadECSServicesCmd(cluster), m.loadECSDetailsCmd(cluster))
 	}
 	if m.ecsLevel == 1 {
 		cluster := m.ecsCurrentClusterName()
@@ -501,52 +540,12 @@ func (m model) renderECSView() string {
 	}
 	sections = append(sections, list.Width(contentWidth).Render(lipgloss.JoinVertical(lipgloss.Left, clLines...)))
 
-	// Services
 	if cluster := m.ecsCurrentClusterName(); cluster != "" {
-		svcLines := []string{listHeader("Services for " + cluster)}
-		if m.ecsLoading && len(m.ecsServices[cluster]) == 0 && m.ecsLevel >= 1 {
-			svcLines = append(svcLines, listItem("Loading…"))
-		} else if m.ecsErr != nil && len(m.ecsServices[cluster]) == 0 && m.ecsLevel >= 1 {
-			svcLines = append(svcLines, listItem("error: "+m.ecsErr.Error()))
-		} else {
-			services := m.ecsServices[cluster]
-			if len(services) == 0 {
-				svcLines = append(svcLines, listItem("No services"))
-			} else {
-				for i, svc := range services {
-					prefix := "  "
-					if i == m.ecsSelected[1] && m.ecsLevel >= 1 {
-						prefix = "→ "
-					}
-					desc := fmt.Sprintf("%s%s (%s) desired:%d running:%d", prefix, svc.Name, svc.Status, svc.DesiredCount, svc.RunningCount)
-					svcLines = append(svcLines, listItem(desc))
-				}
-			}
-		}
-		sections = append(sections, list.Width(contentWidth).Render(lipgloss.JoinVertical(lipgloss.Left, svcLines...)))
-	}
+		details := m.ecsDetails[cluster]
+		services := m.ecsServices[cluster]
 
-	// Tasks
-	if cluster, service := m.ecsCurrentClusterName(), m.ecsCurrentServiceName(); cluster != "" && service != "" {
-		taskLines := []string{listHeader("Tasks for " + service)}
-		taskList := m.ecsTasks[cluster][service]
-		if m.ecsLoading && len(taskList) == 0 && m.ecsLevel >= 2 {
-			taskLines = append(taskLines, listItem("Loading…"))
-		} else if m.ecsErr != nil && len(taskList) == 0 && m.ecsLevel >= 2 {
-			taskLines = append(taskLines, listItem("error: "+m.ecsErr.Error()))
-		} else if len(taskList) == 0 {
-			taskLines = append(taskLines, listItem("No tasks"))
-		} else {
-			for i, task := range taskList {
-				prefix := "  "
-				if i == m.ecsSelected[2] && m.ecsLevel >= 2 {
-					prefix = "→ "
-				}
-				desc := fmt.Sprintf("%s%s (%s) %s/%s", prefix, task.ID, task.Status, task.CPU, task.Memory)
-				taskLines = append(taskLines, listItem(desc))
-			}
-		}
-		sections = append(sections, list.Width(contentWidth).Render(lipgloss.JoinVertical(lipgloss.Left, taskLines...)))
+		sections = append(sections, m.renderECSDetailTabs(contentWidth))
+		sections = append(sections, m.renderECSDetailContent(contentWidth, services, details))
 	}
 
 	info := "ECS: ↑/↓ move, Enter drill, ←/Backspace up."
@@ -581,4 +580,134 @@ func (m model) loadECSTasksCmd(cluster, service string) tea.Cmd {
 		tasks, err := m.client.ListECSTasks(timeoutCtx, cluster, service)
 		return ecsTasksLoadedMsg{cluster: cluster, service: service, tasks: tasks, err: err}
 	}
+}
+
+func (m model) loadECSDetailsCmd(cluster string) tea.Cmd {
+	m.ecsLoading = true
+	return func() tea.Msg {
+		timeoutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		data, err := m.client.LoadECSClusterData(timeoutCtx, cluster)
+		return ecsDetailsLoadedMsg{cluster: cluster, data: data, err: err}
+	}
+}
+
+func renderSimpleList(width int, title string, items []string) string {
+	lines := []string{listHeader(title)}
+	if len(items) == 0 {
+		lines = append(lines, listItem("No data"))
+	} else {
+		for _, v := range items {
+			lines = append(lines, listItem(v))
+		}
+	}
+	return list.Width(width).Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
+}
+
+var ecsDetailTabs = []string{
+	"Services",
+	"Tasks",
+	"Infrastructure",
+	"Metrics",
+	"Scheduled tasks",
+	"Configuration",
+	"Event history",
+	"Tags",
+}
+
+func (m model) renderECSDetailTabs(width int) string {
+	var rendered []string
+	for i, name := range ecsDetailTabs {
+		if i == m.ecsDetailTab {
+			rendered = append(rendered, activeTab.Render(name))
+		} else {
+			rendered = append(rendered, tab.Render(name))
+		}
+	}
+	row := lipgloss.JoinHorizontal(lipgloss.Top, rendered...)
+	return lipgloss.JoinHorizontal(lipgloss.Bottom, row, tabGap.Render(strings.Repeat(" ", max(0, width-lipgloss.Width(row)-2))))
+}
+
+func (m model) renderECSDetailContent(width int, services []awsapp.ECSService, details *awsapp.ECSClusterData) string {
+	switch ecsDetailTabs[m.ecsDetailTab] {
+	case "Services":
+		lines := []string{listHeader("Services")}
+		if len(services) == 0 {
+			lines = append(lines, listItem("No services"))
+		} else {
+			for i, svc := range services {
+				prefix := "  "
+				if i == m.ecsSelected[1] && m.ecsLevel >= 1 {
+					prefix = "→ "
+				}
+				desc := fmt.Sprintf("%s%s (%s) desired:%d running:%d", prefix, svc.Name, svc.Status, svc.DesiredCount, svc.RunningCount)
+				lines = append(lines, listItem(desc))
+			}
+		}
+		return list.Width(width).Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
+	case "Tasks":
+		lines := []string{listHeader("Tasks")}
+		var taskList []awsapp.ECSTask
+		if details != nil && len(details.Tasks) > 0 {
+			taskList = details.Tasks
+		} else if svc := m.ecsCurrentServiceName(); svc != "" {
+			if m.ecsTasks[m.ecsCurrentClusterName()] != nil {
+				taskList = m.ecsTasks[m.ecsCurrentClusterName()][svc]
+			}
+		}
+		if len(taskList) == 0 {
+			lines = append(lines, listItem("No tasks"))
+		} else {
+			for i, task := range taskList {
+				prefix := "  "
+				if i == m.ecsSelected[2] && m.ecsLevel >= 2 {
+					prefix = "→ "
+				}
+				desc := fmt.Sprintf("%s%s (%s) %s/%s", prefix, task.ID, task.Status, task.CPU, task.Memory)
+				lines = append(lines, listItem(desc))
+			}
+		}
+		return list.Width(width).Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
+	case "Infrastructure":
+		items := []string{"No data"}
+		if details != nil && len(details.Infrastructure) > 0 {
+			items = details.Infrastructure
+		}
+		return renderSimpleList(width, "Infrastructure", items)
+	case "Metrics":
+		items := []string{"Metrics: not collected in this preview"}
+		if details != nil && len(details.Metrics) > 0 {
+			items = details.Metrics
+		}
+		return renderSimpleList(width, "Metrics", items)
+	case "Scheduled tasks":
+		items := []string{"Scheduled tasks: not collected in this preview"}
+		if details != nil && len(details.Scheduled) > 0 {
+			items = details.Scheduled
+		}
+		return renderSimpleList(width, "Scheduled tasks", items)
+	case "Configuration":
+		items := []string{"Configuration: not collected in this preview"}
+		if details != nil && len(details.Configuration) > 0 {
+			items = details.Configuration
+		}
+		return renderSimpleList(width, "Configuration", items)
+	case "Event history":
+		items := []string{"Event history: not collected in this preview"}
+		if details != nil && len(details.EventHistory) > 0 {
+			items = details.EventHistory
+		}
+		return renderSimpleList(width, "Event history", items)
+	case "Tags":
+		lines := []string{listHeader("Tags")}
+		if details == nil || len(details.Tags) == 0 {
+			lines = append(lines, listItem("No tags"))
+		} else {
+			for k, v := range details.Tags {
+				lines = append(lines, listItem(fmt.Sprintf("%s: %s", k, v)))
+			}
+		}
+		return list.Width(width).Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
+	}
+	return ""
 }
