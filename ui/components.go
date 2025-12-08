@@ -1,30 +1,19 @@
 package ui
 
 import (
-	"strings"
-
 	"github.com/charmbracelet/lipgloss"
 )
 
 func renderTabsView(m model) string {
-	var renderedTabs []string
+	labels := make([]string, len(m.tabs))
 	for i, t := range m.tabs {
-		label := string(t)
-		if i == m.activeIdx {
-			renderedTabs = append(renderedTabs, activeTab.Render(label))
-		} else {
-			renderedTabs = append(renderedTabs, tab.Render(label))
-		}
+		labels[i] = string(t)
 	}
-
-	row := lipgloss.JoinHorizontal(lipgloss.Top, renderedTabs...)
-	rowWidth := layoutWidth
+	width := layoutWidth
 	if m.width > 0 {
-		rowWidth = m.width
+		width = m.width
 	}
-	gap := tabGap.Render(strings.Repeat(" ", max(0, rowWidth-lipgloss.Width(row)-2)))
-	row = lipgloss.JoinHorizontal(lipgloss.Bottom, row, gap)
-	return row
+	return TabBar{Labels: labels, Active: m.activeIdx}.Render(width)
 }
 
 func (m model) renderServiceView(t appTab) string {

@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -45,6 +46,9 @@ type ECSService struct {
 	Arn                        string
 	Status                     string
 	TaskDefinition             string
+	Cluster                    string
+	Region                     string
+	CreatedAt                  *time.Time
 	LaunchType                 string
 	DesiredCount               int32
 	RunningCount               int32
@@ -52,6 +56,8 @@ type ECSService struct {
 	HealthCheckGracePeriodSecs int32
 	Deployments                []ECSDeployment
 	Events                     []ECSEvent
+	LoadBalancers              []ECSLoadBalancer
+	ConsoleURL                 string
 }
 
 // ECSPortMapping captures container port mappings.
@@ -66,6 +72,12 @@ type ECSContainer struct {
 	Name         string
 	LastStatus   string
 	HealthStatus string
+	ImageURI     string
+	ImageDigest  string
+	RuntimeID    string
+	CPU          float64
+	MemoryHardMB int32
+	MemorySoftMB int32
 	PrivateIPs   []string
 	Ports        []ECSPortMapping
 }
@@ -91,6 +103,8 @@ type ECSTask struct {
 	StartedAt        *time.Time
 	Containers       []ECSContainer
 	Attachments      []ECSAttachment
+	ConsoleURL       string
+	Config           ECSTaskConfig
 }
 
 // ECSLogEvent captures a single log line.
@@ -107,16 +121,49 @@ type ECSLogStream struct {
 	Events    []ECSLogEvent
 }
 
+// ECSTaskConfig captures task-level configuration details.
+type ECSTaskConfig struct {
+	OperatingSystem   string
+	Architecture      string
+	CPU               string
+	Memory            string
+	PlatformVersion   string
+	TaskExecutionRole string
+	TaskRole          string
+	FaultInjection    string
+	ECSExec           string
+	CapacityProvider  string
+	LaunchType        string
+	TaskDefinition    string
+	TaskGroup         string
+	ServiceName       string
+	ENIID             string
+	NetworkMode       string
+	SubnetID          string
+	PublicIP          string
+	PrivateIP         string
+	MACAddress        string
+}
+
+// ECSLoadBalancer captures a service LB mapping.
+type ECSLoadBalancer struct {
+	Type             string
+	Name             string
+	ContainerMapping string
+	Listener         string
+	TargetGroup      string
+}
+
 // ECSClusterData aggregates multiple ECS sections for a cluster.
 type ECSClusterData struct {
-	Services       []ECSService
-	Tasks          []ECSTask
-	Infrastructure []string
-	Metrics        []string
-	Scheduled      []string
-	Configuration  []string
-	EventHistory   []string
-	Tags           map[string]string
+	Services []ECSService
+	Tasks    []ECSTask
+	// Infrastructure []string
+	// Metrics        []string
+	// Scheduled      []string
+	// Configuration  []string
+	// EventHistory   []string
+	Tags map[string]string
 }
 
 // ListECSClusters returns ECS cluster summaries (name, status, counts).
@@ -215,6 +262,9 @@ func (c *Client) ListECSServices(ctx context.Context, clusterName string) ([]ECS
 				Arn:                        getString(svc.ServiceArn),
 				Status:                     getString(svc.Status),
 				TaskDefinition:             getString(svc.TaskDefinition),
+				Cluster:                    clusterName,
+				Region:                     c.Region,
+				CreatedAt:                  svc.CreatedAt,
 				DesiredCount:               svc.DesiredCount,
 				RunningCount:               svc.RunningCount,
 				PendingCount:               svc.PendingCount,
@@ -231,6 +281,22 @@ func (c *Client) ListECSServices(ctx context.Context, clusterName string) ([]ECS
 					Pending: dep.PendingCount,
 					Created: dep.CreatedAt,
 				})
+			}
+
+			// Load balancers
+			for _, lb := range svc.LoadBalancers {
+				service.LoadBalancers = append(service.LoadBalancers, ECSLoadBalancer{
+					Type:             inferLBType(lb),
+					Name:             extractLBName(lb),
+					ContainerMapping: fmt.Sprintf("%s:%d", getString(lb.ContainerName), getInt32Value(lb.ContainerPort)),
+					Listener:         "", // not available without elbv2 call
+					TargetGroup:      extractTargetGroup(lb),
+				})
+			}
+
+			// Console URL
+			if c.AccountID != "" && c.Region != "" {
+				service.ConsoleURL = fmt.Sprintf("https://%s.console.aws.amazon.com/ecs/v2/clusters/%s/services/%s/health?region=%s", c.Region, clusterName, service.Name, c.Region)
 			}
 
 			// Events (cap to most recent 5)
@@ -288,6 +354,22 @@ func (c *Client) ListECSTasks(ctx context.Context, clusterName, serviceName stri
 		return nil, fmt.Errorf("failed to describe ECS tasks: %w", err)
 	}
 
+	// Cache task definitions to avoid repeated calls.
+	taskDefs := make(map[string]*ecsTypes.TaskDefinition)
+	getTaskDef := func(arn string) (*ecsTypes.TaskDefinition, error) {
+		if td, ok := taskDefs[arn]; ok {
+			return td, nil
+		}
+		out, err := c.ECS.DescribeTaskDefinition(ctx, &ecs.DescribeTaskDefinitionInput{
+			TaskDefinition: sdkaws.String(arn),
+		})
+		if err != nil {
+			return nil, err
+		}
+		taskDefs[arn] = out.TaskDefinition
+		return out.TaskDefinition, nil
+	}
+
 	var tasks []ECSTask
 	for _, t := range descOut.Tasks {
 		task := ECSTask{
@@ -304,26 +386,116 @@ func (c *Client) ListECSTasks(ctx context.Context, clusterName, serviceName stri
 			StartedAt:        t.StartedAt,
 		}
 
-		// Containers
-		for _, ctn := range t.Containers {
-			container := ECSContainer{
-				Name:         getString(ctn.Name),
-				LastStatus:   getString(ctn.LastStatus),
-				HealthStatus: string(ctn.HealthStatus),
+		if c.Region != "" && c.AccountID != "" {
+			task.ConsoleURL = fmt.Sprintf("https://%s.console.aws.amazon.com/ecs/v2/clusters/%s/tasks/%s/configuration?region=%s", c.Region, clusterName, task.ID, c.Region)
+		}
+
+		tdArn := getString(t.TaskDefinitionArn)
+		td, tdErr := getTaskDef(tdArn)
+		if tdErr == nil && td != nil {
+			cdByName := map[string]ecsTypes.ContainerDefinition{}
+			for _, cd := range td.ContainerDefinitions {
+				cdByName[getString(cd.Name)] = cd
 			}
-			for _, binding := range ctn.NetworkBindings {
-				container.Ports = append(container.Ports, ECSPortMapping{
-					ContainerPort: getInt32Value(binding.ContainerPort),
-					HostPort:      getInt32Value(binding.HostPort),
-					Protocol:      string(binding.Protocol),
-				})
+
+			var osFam, arch string
+			if td.RuntimePlatform != nil {
+				osFam = string(td.RuntimePlatform.OperatingSystemFamily)
+				arch = string(td.RuntimePlatform.CpuArchitecture)
 			}
-			for _, iface := range ctn.NetworkInterfaces {
-				if iface.PrivateIpv4Address != nil {
-					container.PrivateIPs = append(container.PrivateIPs, *iface.PrivateIpv4Address)
+
+			task.Config = ECSTaskConfig{
+				OperatingSystem:   osFam,
+				Architecture:      arch,
+				CPU:               formatCPUString(getString(td.Cpu)),
+				Memory:            formatMemoryString(getString(td.Memory)),
+				PlatformVersion:   getString(t.PlatformVersion),
+				TaskExecutionRole: trimRoleName(getString(td.ExecutionRoleArn)),
+				TaskRole:          trimRoleName(getString(td.TaskRoleArn)),
+				FaultInjection:    "-",
+				ECSExec:           formatBoolValue(t.EnableExecuteCommand),
+				CapacityProvider:  getString(t.CapacityProviderName),
+				LaunchType:        string(t.LaunchType),
+				TaskDefinition:    tdArn,
+				TaskGroup:         getString(t.Group),
+				ServiceName:       serviceName,
+				NetworkMode:       string(td.NetworkMode),
+			}
+
+			// Network details from attachments.
+			for _, att := range t.Attachments {
+				for _, d := range att.Details {
+					switch getString(d.Name) {
+					case "networkInterfaceId":
+						task.Config.ENIID = getString(d.Value)
+					case "subnetId":
+						task.Config.SubnetID = getString(d.Value)
+					case "privateIPv4Address":
+						task.Config.PrivateIP = getString(d.Value)
+					case "publicIPv4Address":
+						task.Config.PublicIP = getString(d.Value)
+					case "macAddress":
+						task.Config.MACAddress = getString(d.Value)
+					}
 				}
 			}
-			task.Containers = append(task.Containers, container)
+
+			// Containers with definition data.
+			for _, ctn := range t.Containers {
+				container := ECSContainer{
+					Name:         getString(ctn.Name),
+					LastStatus:   getString(ctn.LastStatus),
+					HealthStatus: string(ctn.HealthStatus),
+					ImageURI:     getString(ctn.Image),
+					ImageDigest:  getString(ctn.ImageDigest),
+					RuntimeID:    getString(ctn.RuntimeId),
+				}
+				if cd, ok := cdByName[getString(ctn.Name)]; ok {
+					if cd.Cpu > 0 {
+						container.CPU = float64(cd.Cpu) / 1024.0
+					}
+					container.MemoryHardMB = getInt32Value(cd.Memory)
+					container.MemorySoftMB = getInt32Value(cd.MemoryReservation)
+				}
+				for _, binding := range ctn.NetworkBindings {
+					container.Ports = append(container.Ports, ECSPortMapping{
+						ContainerPort: getInt32Value(binding.ContainerPort),
+						HostPort:      getInt32Value(binding.HostPort),
+						Protocol:      string(binding.Protocol),
+					})
+				}
+				for _, iface := range ctn.NetworkInterfaces {
+					if iface.PrivateIpv4Address != nil {
+						container.PrivateIPs = append(container.PrivateIPs, *iface.PrivateIpv4Address)
+					}
+				}
+				task.Containers = append(task.Containers, container)
+			}
+		} else {
+			// Fallback containers without task definition metadata.
+			for _, ctn := range t.Containers {
+				container := ECSContainer{
+					Name:         getString(ctn.Name),
+					LastStatus:   getString(ctn.LastStatus),
+					HealthStatus: string(ctn.HealthStatus),
+					ImageURI:     getString(ctn.Image),
+					ImageDigest:  getString(ctn.ImageDigest),
+					RuntimeID:    getString(ctn.RuntimeId),
+				}
+				for _, binding := range ctn.NetworkBindings {
+					container.Ports = append(container.Ports, ECSPortMapping{
+						ContainerPort: getInt32Value(binding.ContainerPort),
+						HostPort:      getInt32Value(binding.HostPort),
+						Protocol:      string(binding.Protocol),
+					})
+				}
+				for _, iface := range ctn.NetworkInterfaces {
+					if iface.PrivateIpv4Address != nil {
+						container.PrivateIPs = append(container.PrivateIPs, *iface.PrivateIpv4Address)
+					}
+				}
+				task.Containers = append(task.Containers, container)
+			}
 		}
 
 		// Attachments for network details
@@ -451,9 +623,9 @@ func (c *Client) LoadECSClusterData(ctx context.Context, clusterName string) (*E
 	}
 
 	// Infrastructure (container instances summary)
-	if infra, err := c.listContainerInstancesSummary(ctx, clusterName); err == nil {
-		data.Infrastructure = infra
-	}
+	// if infra, err := c.listContainerInstancesSummary(ctx, clusterName); err == nil {
+	// 	data.Infrastructure = infra
+	// }
 
 	// Tags (best-effort via resourcegroupstaggingapi if available)
 	if tags, err := c.listClusterTags(ctx, clusterName); err == nil {
@@ -461,18 +633,18 @@ func (c *Client) LoadECSClusterData(ctx context.Context, clusterName string) (*E
 	}
 
 	// Placeholders for sections not yet implemented
-	if len(data.Metrics) == 0 {
-		data.Metrics = []string{"Metrics: not collected in this preview"}
-	}
-	if len(data.Scheduled) == 0 {
-		data.Scheduled = []string{"Scheduled tasks: not collected in this preview"}
-	}
-	if len(data.Configuration) == 0 {
-		data.Configuration = []string{"Configuration: not collected in this preview"}
-	}
-	if len(data.EventHistory) == 0 {
-		data.EventHistory = []string{"Event history: not collected in this preview"}
-	}
+	// if len(data.Metrics) == 0 {
+	// 	data.Metrics = []string{"Metrics: not collected in this preview"}
+	// }
+	// if len(data.Scheduled) == 0 {
+	// 	data.Scheduled = []string{"Scheduled tasks: not collected in this preview"}
+	// }
+	// if len(data.Configuration) == 0 {
+	// 	data.Configuration = []string{"Configuration: not collected in this preview"}
+	// }
+	// if len(data.EventHistory) == 0 {
+	// 	data.EventHistory = []string{"Event history: not collected in this preview"}
+	// }
 
 	return data, nil
 }
@@ -577,9 +749,73 @@ func extractTaskID(taskArn string) string {
 	return parts[len(parts)-1]
 }
 
+func trimRoleName(arn string) string {
+	if arn == "" {
+		return ""
+	}
+	parts := strings.Split(arn, "/")
+	return parts[len(parts)-1]
+}
+
+func formatBoolValue(v bool) string {
+	if v {
+		return "Enabled"
+	}
+	return "Disabled"
+}
+
+func formatCPUString(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	// AWS uses CPU units where 1024 == 1 vCPU.
+	val, err := strconv.Atoi(raw)
+	if err != nil {
+		return raw
+	}
+	return fmt.Sprintf("%.3f vCPU", float64(val)/1024.0)
+}
+
+func formatMemoryString(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	val, err := strconv.Atoi(raw)
+	if err != nil || val == 0 {
+		return raw
+	}
+	gb := float64(val) / 1024.0
+	return fmt.Sprintf("%.3f GB", gb)
+}
+
 func getInt32Value(v *int32) int32 {
 	if v == nil {
 		return 0
 	}
 	return *v
+}
+
+func extractTargetGroup(lb ecsTypes.LoadBalancer) string {
+	if lb.TargetGroupArn != nil {
+		parts := strings.Split(*lb.TargetGroupArn, "/")
+		if len(parts) > 0 {
+			return parts[len(parts)-1]
+		}
+	}
+	return getString(lb.TargetGroupArn)
+}
+
+func extractLBName(lb ecsTypes.LoadBalancer) string {
+	if lb.LoadBalancerName != nil {
+		return *lb.LoadBalancerName
+	}
+	return extractTargetGroup(lb)
+}
+
+func inferLBType(lb ecsTypes.LoadBalancer) string {
+	// best-effort without extra API calls
+	if lb.LoadBalancerName != nil && strings.Contains(strings.ToLower(*lb.LoadBalancerName), "nlb") {
+		return "Network Load Balancer"
+	}
+	return "Load Balancer"
 }

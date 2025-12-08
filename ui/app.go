@@ -544,7 +544,8 @@ func (m model) renderECSView() string {
 		details := m.ecsDetails[cluster]
 		services := m.ecsServices[cluster]
 
-		sections = append(sections, m.renderECSDetailTabs(contentWidth))
+		detailTabs := TabBar{Labels: ecsDetailTabs, Active: m.ecsDetailTab}.Render(contentWidth)
+		sections = append(sections, detailTabs)
 		sections = append(sections, m.renderECSDetailContent(contentWidth, services, details))
 	}
 
@@ -607,25 +608,12 @@ func renderSimpleList(width int, title string, items []string) string {
 var ecsDetailTabs = []string{
 	"Services",
 	"Tasks",
-	"Infrastructure",
-	"Metrics",
-	"Scheduled tasks",
-	"Configuration",
-	"Event history",
+	// "Infrastructure",
+	// "Metrics",
+	// "Scheduled tasks",
+	// "Configuration",
+	// "Event history",
 	"Tags",
-}
-
-func (m model) renderECSDetailTabs(width int) string {
-	var rendered []string
-	for i, name := range ecsDetailTabs {
-		if i == m.ecsDetailTab {
-			rendered = append(rendered, activeTab.Render(name))
-		} else {
-			rendered = append(rendered, tab.Render(name))
-		}
-	}
-	row := lipgloss.JoinHorizontal(lipgloss.Top, rendered...)
-	return lipgloss.JoinHorizontal(lipgloss.Bottom, row, tabGap.Render(strings.Repeat(" ", max(0, width-lipgloss.Width(row)-2))))
 }
 
 func (m model) renderECSDetailContent(width int, services []awsapp.ECSService, details *awsapp.ECSClusterData) string {
@@ -642,6 +630,106 @@ func (m model) renderECSDetailContent(width int, services []awsapp.ECSService, d
 				}
 				desc := fmt.Sprintf("%s%s (%s) desired:%d running:%d", prefix, svc.Name, svc.Status, svc.DesiredCount, svc.RunningCount)
 				lines = append(lines, listItem(desc))
+			}
+			if sel := m.ecsCurrentServiceName(); sel != "" {
+				var svc *awsapp.ECSService
+				for i := range services {
+					if services[i].Name == sel {
+						svc = &services[i]
+						break
+					}
+				}
+				if svc != nil {
+					lines = append(lines, "")
+					lines = append(lines, listHeader("Service information"))
+					lines = append(lines, listItem(fmt.Sprintf("Name: %s", svc.Name)))
+					if svc.Arn != "" {
+						lines = append(lines, listItem("ARN: "+svc.Arn))
+					}
+					var scopeParts []string
+					if svc.Cluster != "" {
+						scopeParts = append(scopeParts, svc.Cluster)
+					}
+					if svc.Region != "" {
+						scopeParts = append(scopeParts, svc.Region)
+					}
+					if len(scopeParts) > 0 {
+						lines = append(lines, listItem("Scope: "+strings.Join(scopeParts, " | ")))
+					}
+					lines = append(lines, listItem(fmt.Sprintf("Status: %s | Launch: %s", svc.Status, svc.LaunchType)))
+					if svc.CreatedAt != nil {
+						lines = append(lines, listItem("Created: "+svc.CreatedAt.Format("2006-01-02 15:04 (MST)")))
+					}
+					lines = append(lines, listItem("Task Definition: "+svc.TaskDefinition))
+
+					lines = append(lines, "")
+					lines = append(lines, listHeader("Current deployment"))
+					if len(svc.Deployments) > 0 {
+						dep := svc.Deployments[0]
+						lines = append(lines, listItem(fmt.Sprintf("Status: %s", dep.Status)))
+						lines = append(lines, listItem(fmt.Sprintf("Desired/Running/Pending: %d/%d/%d", dep.Desired, dep.Running, dep.Pending)))
+						if dep.Created != nil {
+							lines = append(lines, listItem("Created: "+dep.Created.Format("2006-01-02 15:04:05")))
+						}
+					} else {
+						lines = append(lines, listItem("No deployment details available"))
+					}
+					if svc.HealthCheckGracePeriodSecs > 0 {
+						lines = append(lines, listItem(fmt.Sprintf("Health check grace: %ds", svc.HealthCheckGracePeriodSecs)))
+					}
+
+					lines = append(lines, "")
+					lines = append(lines, listHeader("Health status"))
+					overall := "Unknown"
+					switch {
+					case svc.DesiredCount == 0:
+						overall = "Idle (0 desired)"
+					case svc.RunningCount == svc.DesiredCount && svc.PendingCount == 0:
+						overall = "Healthy"
+					default:
+						overall = fmt.Sprintf("Degraded (%d/%d running, %d pending)", svc.RunningCount, svc.DesiredCount, svc.PendingCount)
+					}
+					lines = append(lines, listItem(overall))
+
+					lines = append(lines, "")
+					lines = append(lines, listHeader("Load balancer"))
+					if len(svc.LoadBalancers) == 0 {
+						lines = append(lines, listItem("No load balancer configured"))
+					} else {
+						for _, lb := range svc.LoadBalancers {
+							lines = append(lines, listItem(fmt.Sprintf("- %s (%s)", lb.Name, lb.Type)))
+							if lb.ContainerMapping != "" {
+								lines = append(lines, listItem("  Container: "+lb.ContainerMapping))
+							}
+							if lb.Listener != "" {
+								lines = append(lines, listItem("  Listener: "+lb.Listener))
+							}
+							if lb.TargetGroup != "" {
+								lines = append(lines, listItem("  Target group: "+lb.TargetGroup))
+							}
+						}
+					}
+
+					if len(svc.Events) > 0 {
+						lines = append(lines, "")
+						lines = append(lines, listHeader("Recent events"))
+						for _, ev := range svc.Events {
+							msg := ev.Message
+							if ev.When != nil {
+								msg = fmt.Sprintf("%s (%s)", msg, ev.When.Format("2006-01-02 15:04:05"))
+							}
+							lines = append(lines, listItem("  - "+msg))
+						}
+					}
+
+					lines = append(lines, "")
+					lines = append(lines, listHeader("Quick access"))
+					if svc.ConsoleURL != "" {
+						lines = append(lines, listItem("Console: "+svc.ConsoleURL))
+					} else {
+						lines = append(lines, listItem("Console URL not available"))
+					}
+				}
 			}
 		}
 		return list.Width(width).Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
@@ -666,38 +754,123 @@ func (m model) renderECSDetailContent(width int, services []awsapp.ECSService, d
 				desc := fmt.Sprintf("%s%s (%s) %s/%s", prefix, task.ID, task.Status, task.CPU, task.Memory)
 				lines = append(lines, listItem(desc))
 			}
+			// Details for selected task
+			selectedIdx := m.ecsSelected[2]
+			if selectedIdx >= 0 && selectedIdx < len(taskList) {
+				task := taskList[selectedIdx]
+				lines = append(lines, "")
+				lines = append(lines, listHeader("Containers"))
+				if len(task.Containers) == 0 {
+					lines = append(lines, listItem("No containers"))
+				} else {
+					for i, c := range task.Containers {
+						mem := formatMemoryLimits(c.MemoryHardMB, c.MemorySoftMB)
+						cpu := "-"
+						if c.CPU > 0 {
+							cpu = fmt.Sprintf("%.3f", c.CPU)
+						}
+						row := fmt.Sprintf("%d) %s | runtime:%s | image:%s | digest:%s | status:%s | health:%s | cpu:%s | mem:%s",
+							i+1,
+							c.Name,
+							truncateMiddle(c.RuntimeID, 24),
+							truncateMiddle(c.ImageURI, 48),
+							truncateMiddle(c.ImageDigest, 32),
+							c.LastStatus,
+							c.HealthStatus,
+							cpu,
+							mem,
+						)
+						lines = append(lines, listItem(row))
+					}
+				}
+				if task.ConsoleURL != "" {
+					lines = append(lines, listItem("Console: "+task.ConsoleURL))
+				}
+
+				lines = append(lines, "")
+				lines = append(lines, listHeader("Configuration"))
+				cfg := task.Config
+				if cfg.CPU != "" || cfg.Memory != "" {
+					lines = append(lines, listItem(fmt.Sprintf("CPU | Memory: %s | %s", cfg.CPU, cfg.Memory)))
+				}
+				if cfg.OperatingSystem != "" || cfg.Architecture != "" {
+					lines = append(lines, listItem(fmt.Sprintf("OS/Arch: %s/%s", cfg.OperatingSystem, cfg.Architecture)))
+				}
+				if cfg.PlatformVersion != "" {
+					lines = append(lines, listItem("Platform version: "+cfg.PlatformVersion))
+				}
+				if cfg.TaskExecutionRole != "" {
+					lines = append(lines, listItem("Task execution role: "+cfg.TaskExecutionRole))
+				}
+				if cfg.TaskRole != "" {
+					lines = append(lines, listItem("Task role: "+cfg.TaskRole))
+				}
+				if cfg.ECSExec != "" {
+					lines = append(lines, listItem("ECS Exec: "+cfg.ECSExec))
+				}
+				if cfg.CapacityProvider != "" {
+					lines = append(lines, listItem("Capacity provider: "+cfg.CapacityProvider))
+				}
+				if cfg.LaunchType != "" {
+					lines = append(lines, listItem("Launch type: "+cfg.LaunchType))
+				}
+				if cfg.TaskDefinition != "" {
+					lines = append(lines, listItem("Task definition: "+cfg.TaskDefinition))
+				}
+				if cfg.TaskGroup != "" {
+					lines = append(lines, listItem("Task group: "+cfg.TaskGroup))
+				}
+				if cfg.ServiceName != "" {
+					lines = append(lines, listItem("Service: "+cfg.ServiceName))
+				}
+				if cfg.NetworkMode != "" {
+					lines = append(lines, listItem("Network mode: "+cfg.NetworkMode))
+				}
+				if cfg.ENIID != "" {
+					lines = append(lines, listItem("ENI ID: "+cfg.ENIID))
+				}
+				if cfg.SubnetID != "" {
+					lines = append(lines, listItem("Subnet: "+cfg.SubnetID))
+				}
+				if cfg.PrivateIP != "" || cfg.PublicIP != "" {
+					lines = append(lines, listItem(fmt.Sprintf("IP: %s (public: %s)", cfg.PrivateIP, emptyDash(cfg.PublicIP))))
+				}
+				if cfg.MACAddress != "" {
+					lines = append(lines, listItem("MAC: "+cfg.MACAddress))
+				}
+			}
 		}
 		return list.Width(width).Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
-	case "Infrastructure":
-		items := []string{"No data"}
-		if details != nil && len(details.Infrastructure) > 0 {
-			items = details.Infrastructure
-		}
-		return renderSimpleList(width, "Infrastructure", items)
-	case "Metrics":
-		items := []string{"Metrics: not collected in this preview"}
-		if details != nil && len(details.Metrics) > 0 {
-			items = details.Metrics
-		}
-		return renderSimpleList(width, "Metrics", items)
-	case "Scheduled tasks":
-		items := []string{"Scheduled tasks: not collected in this preview"}
-		if details != nil && len(details.Scheduled) > 0 {
-			items = details.Scheduled
-		}
-		return renderSimpleList(width, "Scheduled tasks", items)
-	case "Configuration":
-		items := []string{"Configuration: not collected in this preview"}
-		if details != nil && len(details.Configuration) > 0 {
-			items = details.Configuration
-		}
-		return renderSimpleList(width, "Configuration", items)
-	case "Event history":
-		items := []string{"Event history: not collected in this preview"}
-		if details != nil && len(details.EventHistory) > 0 {
-			items = details.EventHistory
-		}
-		return renderSimpleList(width, "Event history", items)
+	// case "Infrastructure":
+	// 	items := []string{"No data"}
+	// 	if details != nil && len(details.Infrastructure) > 0 {
+	// 		items = details.Infrastructure
+	// 	}
+	// 	return renderSimpleList(width, "Infrastructure", items)
+	// case "Metrics":
+	// 	items := []string{"Metrics: not collected in this preview"}
+	// 	if details != nil && len(details.Metrics) > 0 {
+	// 		items = details.Metrics
+	// 	}
+	// 	return renderSimpleList(width, "Metrics", items)
+	// case "Scheduled tasks":
+	// 	items := []string{"Scheduled tasks: not collected in this preview"}
+	// 	if details != nil && len(details.Scheduled) > 0 {
+	// 		items = details.Scheduled
+	// 	}
+	// 	return renderSimpleList(width, "Scheduled tasks", items)
+	// case "Configuration":
+	// 	items := []string{"Configuration: not collected in this preview"}
+	// 	if details != nil && len(details.Configuration) > 0 {
+	// 		items = details.Configuration
+	// 	}
+	// 	return renderSimpleList(width, "Configuration", items)
+	// case "Event history":
+	// 	items := []string{"Event history: not collected in this preview"}
+	// 	if details != nil && len(details.EventHistory) > 0 {
+	// 		items = details.EventHistory
+	// 	}
+	// 	return renderSimpleList(width, "Event history", items)
 	case "Tags":
 		lines := []string{listHeader("Tags")}
 		if details == nil || len(details.Tags) == 0 {
@@ -710,4 +883,33 @@ func (m model) renderECSDetailContent(width int, services []awsapp.ECSService, d
 		return list.Width(width).Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
 	}
 	return ""
+}
+
+func formatMemoryLimits(hardMB, softMB int32) string {
+	format := func(v int32) string {
+		if v <= 0 {
+			return "-"
+		}
+		return fmt.Sprintf("%.3f GB", float64(v)/1024.0)
+	}
+	return fmt.Sprintf("%s / %s", format(hardMB), format(softMB))
+}
+
+func truncateMiddle(s string, maxLen int) string {
+	if maxLen <= 0 || len(s) <= maxLen {
+		return s
+	}
+	if maxLen <= 3 {
+		return s[:maxLen]
+	}
+	prefix := (maxLen - 3) / 2
+	suffix := maxLen - 3 - prefix
+	return s[:prefix] + "..." + s[len(s)-suffix:]
+}
+
+func emptyDash(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return "-"
+	}
+	return v
 }
