@@ -32,6 +32,7 @@ __*
 bin/
 lazyaws
 main
+.loopctl/
 
 # =============================================================================
 # Editors and IDEs
@@ -87,3 +88,4 @@ vendor/
 .TemporaryItems
 .Trashes
 .VolumeIcon.icns
+lazyawschic
