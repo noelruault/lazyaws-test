@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -9,7 +10,6 @@ import (
 
 	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
-	logTypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecsTypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 )
@@ -157,13 +157,7 @@ type ECSLoadBalancer struct {
 // ECSClusterData aggregates multiple ECS sections for a cluster.
 type ECSClusterData struct {
 	Services []ECSService
-	Tasks    []ECSTask
-	// Infrastructure []string
-	// Metrics        []string
-	// Scheduled      []string
-	// Configuration  []string
-	// EventHistory   []string
-	Tags map[string]string
+	Tags     map[string]string
 }
 
 // ListECSClusters returns ECS cluster summaries (name, status, counts).
@@ -335,23 +329,25 @@ func (c *Client) ListECSTasks(ctx context.Context, clusterName, serviceName stri
 		defer cancel()
 	}
 
-	listOut, err := c.ECS.ListTasks(ctx, &ecs.ListTasksInput{
-		Cluster:     &clusterName,
-		ServiceName: &serviceName,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to list ECS tasks: %w", err)
+	var taskArns []string
+	var nextToken *string
+	for {
+		listOut, err := c.ECS.ListTasks(ctx, &ecs.ListTasksInput{
+			Cluster:     &clusterName,
+			ServiceName: &serviceName,
+			NextToken:   nextToken,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to list ECS tasks: %w", err)
+		}
+		taskArns = append(taskArns, listOut.TaskArns...)
+		if listOut.NextToken == nil {
+			break
+		}
+		nextToken = listOut.NextToken
 	}
-	if len(listOut.TaskArns) == 0 {
+	if len(taskArns) == 0 {
 		return nil, nil
-	}
-
-	descOut, err := c.ECS.DescribeTasks(ctx, &ecs.DescribeTasksInput{
-		Cluster: &clusterName,
-		Tasks:   listOut.TaskArns,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to describe ECS tasks: %w", err)
 	}
 
 	// Cache task definitions to avoid repeated calls.
@@ -370,157 +366,188 @@ func (c *Client) ListECSTasks(ctx context.Context, clusterName, serviceName stri
 		return out.TaskDefinition, nil
 	}
 
+	// DescribeTasks accepts at most 100 ARNs per call.
 	var tasks []ECSTask
-	for _, t := range descOut.Tasks {
-		task := ECSTask{
-			Arn:              getString(t.TaskArn),
-			ID:               extractTaskID(getString(t.TaskArn)),
-			Status:           getString(t.LastStatus),
-			Health:           string(t.HealthStatus),
-			CPU:              getString(t.Cpu),
-			Memory:           getString(t.Memory),
-			TaskDefinition:   getString(t.TaskDefinitionArn),
-			LaunchType:       string(t.LaunchType),
-			AvailabilityZone: getString(t.AvailabilityZone),
-			CreatedAt:        t.CreatedAt,
-			StartedAt:        t.StartedAt,
+	for _, group := range chunkStrings(taskArns, 100) {
+		descOut, err := c.ECS.DescribeTasks(ctx, &ecs.DescribeTasksInput{
+			Cluster: &clusterName,
+			Tasks:   group,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to describe ECS tasks: %w", err)
 		}
-
-		if c.Region != "" && c.AccountID != "" {
-			task.ConsoleURL = fmt.Sprintf("https://%s.console.aws.amazon.com/ecs/v2/clusters/%s/tasks/%s/configuration?region=%s", c.Region, clusterName, task.ID, c.Region)
+		for _, t := range descOut.Tasks {
+			tasks = append(tasks, c.buildECSTask(t, clusterName, serviceName, getTaskDef))
 		}
-
-		tdArn := getString(t.TaskDefinitionArn)
-		td, tdErr := getTaskDef(tdArn)
-		if tdErr == nil && td != nil {
-			cdByName := map[string]ecsTypes.ContainerDefinition{}
-			for _, cd := range td.ContainerDefinitions {
-				cdByName[getString(cd.Name)] = cd
-			}
-
-			var osFam, arch string
-			if td.RuntimePlatform != nil {
-				osFam = string(td.RuntimePlatform.OperatingSystemFamily)
-				arch = string(td.RuntimePlatform.CpuArchitecture)
-			}
-
-			task.Config = ECSTaskConfig{
-				OperatingSystem:   osFam,
-				Architecture:      arch,
-				CPU:               formatCPUString(getString(td.Cpu)),
-				Memory:            formatMemoryString(getString(td.Memory)),
-				PlatformVersion:   getString(t.PlatformVersion),
-				TaskExecutionRole: trimRoleName(getString(td.ExecutionRoleArn)),
-				TaskRole:          trimRoleName(getString(td.TaskRoleArn)),
-				FaultInjection:    "-",
-				ECSExec:           formatBoolValue(t.EnableExecuteCommand),
-				CapacityProvider:  getString(t.CapacityProviderName),
-				LaunchType:        string(t.LaunchType),
-				TaskDefinition:    tdArn,
-				TaskGroup:         getString(t.Group),
-				ServiceName:       serviceName,
-				NetworkMode:       string(td.NetworkMode),
-			}
-
-			// Network details from attachments.
-			for _, att := range t.Attachments {
-				for _, d := range att.Details {
-					switch getString(d.Name) {
-					case "networkInterfaceId":
-						task.Config.ENIID = getString(d.Value)
-					case "subnetId":
-						task.Config.SubnetID = getString(d.Value)
-					case "privateIPv4Address":
-						task.Config.PrivateIP = getString(d.Value)
-					case "publicIPv4Address":
-						task.Config.PublicIP = getString(d.Value)
-					case "macAddress":
-						task.Config.MACAddress = getString(d.Value)
-					}
-				}
-			}
-
-			// Containers with definition data.
-			for _, ctn := range t.Containers {
-				container := ECSContainer{
-					Name:         getString(ctn.Name),
-					LastStatus:   getString(ctn.LastStatus),
-					HealthStatus: string(ctn.HealthStatus),
-					ImageURI:     getString(ctn.Image),
-					ImageDigest:  getString(ctn.ImageDigest),
-					RuntimeID:    getString(ctn.RuntimeId),
-				}
-				if cd, ok := cdByName[getString(ctn.Name)]; ok {
-					if cd.Cpu > 0 {
-						container.CPU = float64(cd.Cpu) / 1024.0
-					}
-					container.MemoryHardMB = getInt32Value(cd.Memory)
-					container.MemorySoftMB = getInt32Value(cd.MemoryReservation)
-				}
-				for _, binding := range ctn.NetworkBindings {
-					container.Ports = append(container.Ports, ECSPortMapping{
-						ContainerPort: getInt32Value(binding.ContainerPort),
-						HostPort:      getInt32Value(binding.HostPort),
-						Protocol:      string(binding.Protocol),
-					})
-				}
-				for _, iface := range ctn.NetworkInterfaces {
-					if iface.PrivateIpv4Address != nil {
-						container.PrivateIPs = append(container.PrivateIPs, *iface.PrivateIpv4Address)
-					}
-				}
-				task.Containers = append(task.Containers, container)
-			}
-		} else {
-			// Fallback containers without task definition metadata.
-			for _, ctn := range t.Containers {
-				container := ECSContainer{
-					Name:         getString(ctn.Name),
-					LastStatus:   getString(ctn.LastStatus),
-					HealthStatus: string(ctn.HealthStatus),
-					ImageURI:     getString(ctn.Image),
-					ImageDigest:  getString(ctn.ImageDigest),
-					RuntimeID:    getString(ctn.RuntimeId),
-				}
-				for _, binding := range ctn.NetworkBindings {
-					container.Ports = append(container.Ports, ECSPortMapping{
-						ContainerPort: getInt32Value(binding.ContainerPort),
-						HostPort:      getInt32Value(binding.HostPort),
-						Protocol:      string(binding.Protocol),
-					})
-				}
-				for _, iface := range ctn.NetworkInterfaces {
-					if iface.PrivateIpv4Address != nil {
-						container.PrivateIPs = append(container.PrivateIPs, *iface.PrivateIpv4Address)
-					}
-				}
-				task.Containers = append(task.Containers, container)
-			}
-		}
-
-		// Attachments for network details
-		for _, att := range t.Attachments {
-			details := make(map[string]string)
-			for _, d := range att.Details {
-				if d.Name != nil && d.Value != nil {
-					details[*d.Name] = *d.Value
-				}
-			}
-			task.Attachments = append(task.Attachments, ECSAttachment{
-				Type:    getString(att.Type),
-				Details: details,
-			})
-		}
-
-		tasks = append(tasks, task)
 	}
 
 	return tasks, nil
 }
 
+// chunkStrings splits items into consecutive groups of at most size.
+func chunkStrings(items []string, size int) [][]string {
+	if size <= 0 || len(items) == 0 {
+		return nil
+	}
+	var chunks [][]string
+	for start := 0; start < len(items); start += size {
+		end := start + size
+		if end > len(items) {
+			end = len(items)
+		}
+		chunks = append(chunks, items[start:end])
+	}
+	return chunks
+}
+
+// buildECSTask maps a described task and its task definition into an ECSTask.
+func (c *Client) buildECSTask(t ecsTypes.Task, clusterName, serviceName string, getTaskDef func(string) (*ecsTypes.TaskDefinition, error)) ECSTask {
+	task := ECSTask{
+		Arn:              getString(t.TaskArn),
+		ID:               extractTaskID(getString(t.TaskArn)),
+		Status:           getString(t.LastStatus),
+		Health:           string(t.HealthStatus),
+		CPU:              getString(t.Cpu),
+		Memory:           getString(t.Memory),
+		TaskDefinition:   getString(t.TaskDefinitionArn),
+		LaunchType:       string(t.LaunchType),
+		AvailabilityZone: getString(t.AvailabilityZone),
+		CreatedAt:        t.CreatedAt,
+		StartedAt:        t.StartedAt,
+	}
+
+	if c.Region != "" && c.AccountID != "" {
+		task.ConsoleURL = fmt.Sprintf("https://%s.console.aws.amazon.com/ecs/v2/clusters/%s/tasks/%s/configuration?region=%s", c.Region, clusterName, task.ID, c.Region)
+	}
+
+	tdArn := getString(t.TaskDefinitionArn)
+	td, tdErr := getTaskDef(tdArn)
+	if tdErr == nil && td != nil {
+		cdByName := map[string]ecsTypes.ContainerDefinition{}
+		for _, cd := range td.ContainerDefinitions {
+			cdByName[getString(cd.Name)] = cd
+		}
+
+		var osFam, arch string
+		if td.RuntimePlatform != nil {
+			osFam = string(td.RuntimePlatform.OperatingSystemFamily)
+			arch = string(td.RuntimePlatform.CpuArchitecture)
+		}
+
+		task.Config = ECSTaskConfig{
+			OperatingSystem:   osFam,
+			Architecture:      arch,
+			CPU:               formatCPUString(getString(td.Cpu)),
+			Memory:            formatMemoryString(getString(td.Memory)),
+			PlatformVersion:   getString(t.PlatformVersion),
+			TaskExecutionRole: trimRoleName(getString(td.ExecutionRoleArn)),
+			TaskRole:          trimRoleName(getString(td.TaskRoleArn)),
+			FaultInjection:    "-",
+			ECSExec:           formatBoolValue(t.EnableExecuteCommand),
+			CapacityProvider:  getString(t.CapacityProviderName),
+			LaunchType:        string(t.LaunchType),
+			TaskDefinition:    tdArn,
+			TaskGroup:         getString(t.Group),
+			ServiceName:       serviceName,
+			NetworkMode:       string(td.NetworkMode),
+		}
+
+		// Network details from attachments.
+		for _, att := range t.Attachments {
+			for _, d := range att.Details {
+				switch getString(d.Name) {
+				case "networkInterfaceId":
+					task.Config.ENIID = getString(d.Value)
+				case "subnetId":
+					task.Config.SubnetID = getString(d.Value)
+				case "privateIPv4Address":
+					task.Config.PrivateIP = getString(d.Value)
+				case "publicIPv4Address":
+					task.Config.PublicIP = getString(d.Value)
+				case "macAddress":
+					task.Config.MACAddress = getString(d.Value)
+				}
+			}
+		}
+
+		// Containers with definition data.
+		for _, ctn := range t.Containers {
+			container := ECSContainer{
+				Name:         getString(ctn.Name),
+				LastStatus:   getString(ctn.LastStatus),
+				HealthStatus: string(ctn.HealthStatus),
+				ImageURI:     getString(ctn.Image),
+				ImageDigest:  getString(ctn.ImageDigest),
+				RuntimeID:    getString(ctn.RuntimeId),
+			}
+			if cd, ok := cdByName[getString(ctn.Name)]; ok {
+				if cd.Cpu > 0 {
+					container.CPU = float64(cd.Cpu) / 1024.0
+				}
+				container.MemoryHardMB = getInt32Value(cd.Memory)
+				container.MemorySoftMB = getInt32Value(cd.MemoryReservation)
+			}
+			for _, binding := range ctn.NetworkBindings {
+				container.Ports = append(container.Ports, ECSPortMapping{
+					ContainerPort: getInt32Value(binding.ContainerPort),
+					HostPort:      getInt32Value(binding.HostPort),
+					Protocol:      string(binding.Protocol),
+				})
+			}
+			for _, iface := range ctn.NetworkInterfaces {
+				if iface.PrivateIpv4Address != nil {
+					container.PrivateIPs = append(container.PrivateIPs, *iface.PrivateIpv4Address)
+				}
+			}
+			task.Containers = append(task.Containers, container)
+		}
+	} else {
+		// Fallback containers without task definition metadata.
+		for _, ctn := range t.Containers {
+			container := ECSContainer{
+				Name:         getString(ctn.Name),
+				LastStatus:   getString(ctn.LastStatus),
+				HealthStatus: string(ctn.HealthStatus),
+				ImageURI:     getString(ctn.Image),
+				ImageDigest:  getString(ctn.ImageDigest),
+				RuntimeID:    getString(ctn.RuntimeId),
+			}
+			for _, binding := range ctn.NetworkBindings {
+				container.Ports = append(container.Ports, ECSPortMapping{
+					ContainerPort: getInt32Value(binding.ContainerPort),
+					HostPort:      getInt32Value(binding.HostPort),
+					Protocol:      string(binding.Protocol),
+				})
+			}
+			for _, iface := range ctn.NetworkInterfaces {
+				if iface.PrivateIpv4Address != nil {
+					container.PrivateIPs = append(container.PrivateIPs, *iface.PrivateIpv4Address)
+				}
+			}
+			task.Containers = append(task.Containers, container)
+		}
+	}
+
+	// Attachments for network details
+	for _, att := range t.Attachments {
+		details := make(map[string]string)
+		for _, d := range att.Details {
+			if d.Name != nil && d.Value != nil {
+				details[*d.Name] = *d.Value
+			}
+		}
+		task.Attachments = append(task.Attachments, ECSAttachment{
+			Type:    getString(att.Type),
+			Details: details,
+		})
+	}
+
+	return task
+}
+
 // GetECSTaskLogs fetches CloudWatch logs for a task (per container) if configured.
 func (c *Client) GetECSTaskLogs(ctx context.Context, clusterName, taskArn string, limit int32) ([]ECSLogStream, error) {
-	if c.ECS == nil || c.CloudWatch == nil {
+	if c.ECS == nil || c.CloudWatchLogs == nil {
 		return nil, fmt.Errorf("ECS or CloudWatchLogs client not initialized")
 	}
 
@@ -557,7 +584,10 @@ func (c *Client) GetECSTaskLogs(ctx context.Context, clusterName, taskArn string
 		return nil, fmt.Errorf("failed to describe task definition for logs: %w", err)
 	}
 
+	// Per-container best-effort: collect failures and keep going so one broken
+	// container does not hide the others' logs.
 	var streams []ECSLogStream
+	var errs []error
 	for _, cd := range tdOut.TaskDefinition.ContainerDefinitions {
 		if cd.LogConfiguration == nil || cd.LogConfiguration.LogDriver != ecsTypes.LogDriverAwslogs {
 			continue
@@ -572,13 +602,8 @@ func (c *Client) GetECSTaskLogs(ctx context.Context, clusterName, taskArn string
 
 		events, err := c.fetchLogEvents(ctx, logGroup, logStream, limit)
 		if err != nil {
-			// If specific stream missing, try the most recent stream in group
-			if streamsList, derr := c.findRecentLogStream(ctx, logGroup); derr == nil && streamsList != "" {
-				if ev, ferr := c.fetchLogEvents(ctx, logGroup, streamsList, limit); ferr == nil {
-					events = ev
-					logStream = streamsList
-				}
-			}
+			errs = append(errs, fmt.Errorf("container %s (%s/%s): %w", getString(cd.Name), logGroup, logStream, err))
+			continue
 		}
 
 		streams = append(streams, ECSLogStream{
@@ -589,6 +614,10 @@ func (c *Client) GetECSTaskLogs(ctx context.Context, clusterName, taskArn string
 		})
 	}
 
+	// The UI treats a non-nil error as total failure, so partial success must return nil error.
+	if len(streams) == 0 && len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
 	return streams, nil
 }
 
@@ -598,82 +627,28 @@ func (c *Client) LoadECSClusterData(ctx context.Context, clusterName string) (*E
 		return nil, fmt.Errorf("ECS client not initialized")
 	}
 
+	// Collect sub-errors so partial data still renders alongside what failed.
 	data := &ECSClusterData{
 		Tags: map[string]string{},
 	}
+	var errs []error
 
-	// Services (limited)
 	services, err := c.ListECSServices(ctx, clusterName)
-	if err == nil {
-		if len(services) > 15 {
-			services = services[:15]
-		}
+	if err != nil {
+		errs = append(errs, err)
+	} else {
 		data.Services = services
 	}
 
-	// Tasks (for first service if available)
-	if len(data.Services) > 0 {
-		tasks, err := c.ListECSTasks(ctx, clusterName, data.Services[0].Name)
-		if err == nil {
-			if len(tasks) > 20 {
-				tasks = tasks[:20]
-			}
-			data.Tasks = tasks
-		}
-	}
-
-	// Infrastructure (container instances summary)
-	// if infra, err := c.listContainerInstancesSummary(ctx, clusterName); err == nil {
-	// 	data.Infrastructure = infra
-	// }
-
-	// Tags (best-effort via resourcegroupstaggingapi if available)
-	if tags, err := c.listClusterTags(ctx, clusterName); err == nil {
+	// Tags (best-effort via DescribeClusters)
+	tags, err := c.listClusterTags(ctx, clusterName)
+	if err != nil {
+		errs = append(errs, err)
+	} else {
 		data.Tags = tags
 	}
 
-	// Placeholders for sections not yet implemented
-	// if len(data.Metrics) == 0 {
-	// 	data.Metrics = []string{"Metrics: not collected in this preview"}
-	// }
-	// if len(data.Scheduled) == 0 {
-	// 	data.Scheduled = []string{"Scheduled tasks: not collected in this preview"}
-	// }
-	// if len(data.Configuration) == 0 {
-	// 	data.Configuration = []string{"Configuration: not collected in this preview"}
-	// }
-	// if len(data.EventHistory) == 0 {
-	// 	data.EventHistory = []string{"Event history: not collected in this preview"}
-	// }
-
-	return data, nil
-}
-
-func (c *Client) listContainerInstancesSummary(ctx context.Context, clusterName string) ([]string, error) {
-	if c.ECS == nil {
-		return nil, fmt.Errorf("ECS client not initialized")
-	}
-	out, err := c.ECS.ListContainerInstances(ctx, &ecs.ListContainerInstancesInput{
-		Cluster: &clusterName,
-	})
-	if err != nil || len(out.ContainerInstanceArns) == 0 {
-		return nil, err
-	}
-	desc, err := c.ECS.DescribeContainerInstances(ctx, &ecs.DescribeContainerInstancesInput{
-		Cluster:            &clusterName,
-		ContainerInstances: out.ContainerInstanceArns,
-	})
-	if err != nil {
-		return nil, err
-	}
-	var lines []string
-	for _, ci := range desc.ContainerInstances {
-		status := getString(ci.Status)
-		ec2ID := getString(ci.Ec2InstanceId)
-		line := fmt.Sprintf("%s (%s) running:%d pending:%d", ec2ID, status, ci.RunningTasksCount, ci.PendingTasksCount)
-		lines = append(lines, line)
-	}
-	return lines, nil
+	return data, errors.Join(errs...)
 }
 
 func (c *Client) listClusterTags(ctx context.Context, clusterName string) (map[string]string, error) {
@@ -721,23 +696,6 @@ func (c *Client) fetchLogEvents(ctx context.Context, group, stream string, limit
 		})
 	}
 	return events, nil
-}
-
-func (c *Client) findRecentLogStream(ctx context.Context, group string) (string, error) {
-	out, err := c.CloudWatchLogs.DescribeLogStreams(ctx, &cloudwatchlogs.DescribeLogStreamsInput{
-		LogGroupName:        &group,
-		OrderBy:             logTypes.OrderByLastEventTime,
-		Descending:          sdkaws.Bool(true),
-		Limit:               getInt32Ptr(5),
-		LogStreamNamePrefix: nil,
-	})
-	if err != nil {
-		return "", err
-	}
-	if len(out.LogStreams) == 0 || out.LogStreams[0].LogStreamName == nil {
-		return "", fmt.Errorf("no log streams")
-	}
-	return *out.LogStreams[0].LogStreamName, nil
 }
 
 // extractTaskID returns the final segment of a task ARN.

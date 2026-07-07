@@ -1,0 +1,14 @@
+                                                                                          
+  ╭──────────╮╭─────╮╭─────╮╭─────╮╭─────╮╭────╮╭─────────╮                               
+  │ Accounts ││ ECS ││ ECR ││ EKS ││ EC2 ││ S3 ││ Secrets │                               
+  ┴──────────┴┘     └┴─────┴┴─────┴┴─────┴┴────┴┴─────────┴───────────────────────────────
+                                                                                          
+  ECS Clusters                                                                            
+  ────────────                                                                            
+    No ECS clusters found                                                                 
+                                                                                          
+  ←/→ or 1-7 switch tabs. ↑/↓ move, Enter drill, l task logs, Esc/Backspace up, Tab detail
+  tabs, r refresh, q quit.                                                                
+                                                                                          
+   no credentials (default)  profile: default | region: auto                              
+                                                                                          

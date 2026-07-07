@@ -25,58 +25,66 @@ type EKSCluster struct {
 
 // EKSClusterDetails contains detailed information about an EKS cluster
 type EKSClusterDetails struct {
-	Name                    string
-	Version                 string
-	Status                  string
-	Endpoint                string
-	Region                  string
-	CreatedAt               string
-	Arn                     string
-	RoleArn                 string
-	CertificateAuthority    string
-	VpcId                   string
-	SubnetIds               []string
-	SecurityGroupIds        []string
-	EnabledLogTypes         []string
-	PlatformVersion         string
-	Tags                    map[string]string
+	Name                 string
+	Version              string
+	Status               string
+	Endpoint             string
+	Region               string
+	CreatedAt            string
+	Arn                  string
+	RoleArn              string
+	CertificateAuthority string
+	VpcId                string
+	SubnetIds            []string
+	SecurityGroupIds     []string
+	EnabledLogTypes      []string
+	PlatformVersion      string
+	Tags                 map[string]string
 }
 
 // EKSNodeGroup represents an EKS node group
 type EKSNodeGroup struct {
-	Name             string
-	Status           string
-	InstanceTypes    []string
-	DesiredSize      int32
-	MinSize          int32
-	MaxSize          int32
-	AmiType          string
-	CreatedAt        string
-	Version          string
-	NodeRole         string
+	Name          string
+	Status        string
+	InstanceTypes []string
+	DesiredSize   int32
+	MinSize       int32
+	MaxSize       int32
+	AmiType       string
+	CreatedAt     string
+	Version       string
+	NodeRole      string
 }
 
 // EKSAddon represents an EKS cluster add-on
 type EKSAddon struct {
-	Name             string
-	Version          string
-	Status           string
-	Health           string
-	CreatedAt        string
-	ModifiedAt       string
+	Name               string
+	Version            string
+	Status             string
+	Health             string
+	CreatedAt          string
+	ModifiedAt         string
 	ServiceAccountRole string
 }
 
 // ListEKSClusters retrieves all EKS clusters in the current region
 func (c *Client) ListEKSClusters(ctx context.Context) ([]EKSCluster, error) {
 	input := &eks.ListClustersInput{}
-	result, err := c.EKS.ListClusters(ctx, input)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list EKS clusters: %w", err)
+	var clusterNames []string
+	for {
+		result, err := c.EKS.ListClusters(ctx, input)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list EKS clusters: %w", err)
+		}
+		clusterNames = append(clusterNames, result.Clusters...)
+		if result.NextToken == nil {
+			break
+		}
+		input.NextToken = result.NextToken
 	}
 
 	var clusters []EKSCluster
-	for _, clusterName := range result.Clusters {
+	for _, clusterName := range clusterNames {
 		// Get detailed information for each cluster
 		details, err := c.GetEKSClusterDetails(ctx, clusterName)
 		if err != nil {

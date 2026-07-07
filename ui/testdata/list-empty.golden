@@ -1,0 +1,13 @@
+                                                                                          
+  ╭──────────╮╭─────╮╭─────╮╭─────╮╭─────╮╭────╮╭─────────╮                               
+  │ Accounts ││ ECS ││ ECR ││ EKS ││ EC2 ││ S3 ││ Secrets │                               
+  ┴──────────┴┴─────┴┴─────┴┴─────┴┴─────┴┘    └┴─────────┴───────────────────────────────
+                                                                                          
+  S3                                                                                      
+  ──                                                                                      
+    No data found                                                                         
+                                                                                          
+  ←/→ or 1-7 switch tabs. ↑/↓ move, Enter select, r refresh, q quit.                      
+                                                                                          
+   no credentials (default)  profile: default | region: auto                              
+                                                                                          

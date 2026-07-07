@@ -7,7 +7,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -39,16 +38,45 @@ type Client struct {
 	STS            *sts.Client
 	Region         string
 	AccountID      string
-	AccountName    string
+}
+
+// newClientFromConfig builds a Client with all service clients from a resolved config.
+func newClientFromConfig(cfg aws.Config) *Client {
+	return &Client{
+		EC2:            ec2.NewFromConfig(cfg),
+		S3:             s3.NewFromConfig(cfg),
+		EKS:            eks.NewFromConfig(cfg),
+		ECS:            ecs.NewFromConfig(cfg),
+		ECR:            ecr.NewFromConfig(cfg),
+		Secrets:        secretsmanager.NewFromConfig(cfg),
+		SSM:            ssm.NewFromConfig(cfg),
+		CloudWatch:     cloudwatch.NewFromConfig(cfg),
+		CloudWatchLogs: cloudwatchlogs.NewFromConfig(cfg),
+		STS:            sts.NewFromConfig(cfg),
+		Region:         cfg.Region,
+	}
 }
 
 // NewClient creates a new AWS client with the default configuration
 func NewClient(ctx context.Context, appConfig *Config) (*Client, error) {
-	ctx, cancel := withDefaultTimeout(ctx, 2*time.Second)
+	// Synchronous startup path: keep the budget short so the UI appears fast.
+	ctx, cancel := withDefaultTimeout(ctx, 3*time.Second)
 	defer cancel()
 
+	if appConfig == nil {
+		appConfig = &Config{}
+	}
+
+	if cfg, ok := loadCachedAWSConfig(ctx, currentProfile(), appConfig.Region); ok {
+		client := newClientFromConfig(cfg)
+		if err := client.loadAccountIdentity(ctx); err == nil {
+			return client, nil
+		}
+		// Cached creds failed the identity check; fall through to full resolution and resave.
+	}
+
 	loadOptions := []func(*awsconfig.LoadOptions) error{}
-	if appConfig != nil && appConfig.Region != "" {
+	if appConfig.Region != "" {
 		loadOptions = append(loadOptions, awsconfig.WithRegion(appConfig.Region))
 	}
 
@@ -56,52 +84,13 @@ func NewClient(ctx context.Context, appConfig *Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg = ensureRegion(cfg)
-
-	client := &Client{
-		EC2:            ec2.NewFromConfig(cfg),
-		S3:             s3.NewFromConfig(cfg),
-		EKS:            eks.NewFromConfig(cfg),
-		ECS:            ecs.NewFromConfig(cfg),
-		ECR:            ecr.NewFromConfig(cfg),
-		Secrets:        secretsmanager.NewFromConfig(cfg),
-		SSM:            ssm.NewFromConfig(cfg),
-		CloudWatch:     cloudwatch.NewFromConfig(cfg),
-		CloudWatchLogs: cloudwatchlogs.NewFromConfig(cfg),
-		STS:            sts.NewFromConfig(cfg),
-		Region:         cfg.Region,
-	}
-
-	// Try to get account identity
-	_ = client.loadAccountIdentity(ctx)
-
-	return client, nil
-}
-
-// NewDefaultClient creates a new AWS client using the default credentials/region resolution chain.
-func NewDefaultClient(ctx context.Context) (*Client, error) {
-	ctx, cancel := withDefaultTimeout(ctx, 2*time.Second)
-	defer cancel()
-
-	cfg, err := awsconfig.LoadDefaultConfig(ctx)
+	cfg, err = ensureRegion(cfg)
 	if err != nil {
 		return nil, err
 	}
-	cfg = ensureRegion(cfg)
+	_ = saveCachedCredentials(ctx, currentProfile(), cfg)
 
-	client := &Client{
-		EC2:            ec2.NewFromConfig(cfg),
-		S3:             s3.NewFromConfig(cfg),
-		EKS:            eks.NewFromConfig(cfg),
-		ECS:            ecs.NewFromConfig(cfg),
-		ECR:            ecr.NewFromConfig(cfg),
-		Secrets:        secretsmanager.NewFromConfig(cfg),
-		SSM:            ssm.NewFromConfig(cfg),
-		CloudWatch:     cloudwatch.NewFromConfig(cfg),
-		CloudWatchLogs: cloudwatchlogs.NewFromConfig(cfg),
-		STS:            sts.NewFromConfig(cfg),
-		Region:         cfg.Region,
-	}
+	client := newClientFromConfig(cfg)
 
 	// Try to get account identity
 	_ = client.loadAccountIdentity(ctx)
@@ -110,72 +99,38 @@ func NewDefaultClient(ctx context.Context) (*Client, error) {
 }
 
 // NewClientWithProfile creates a new AWS client with a specific profile
-func NewClientWithProfile(ctx context.Context, profile string) (*Client, error) {
-	ctx, cancel := withDefaultTimeout(ctx, 2*time.Second)
+func NewClientWithProfile(ctx context.Context, profile, region string) (*Client, error) {
+	ctx, cancel := withDefaultTimeout(ctx, 15*time.Second)
 	defer cancel()
 
-	cfg, err := awsconfig.LoadDefaultConfig(ctx,
+	// Try cached creds first (avoid full auth).
+	if cfg, ok := loadCachedAWSConfig(ctx, profile, region); ok {
+		client := newClientFromConfig(cfg)
+		if err := client.loadAccountIdentity(ctx); err == nil {
+			return client, nil
+		}
+		// Cached creds failed the identity check; fall through to full resolution and resave.
+	}
+
+	loadOptions := []func(*awsconfig.LoadOptions) error{
 		awsconfig.WithSharedConfigProfile(profile),
-	)
+	}
+	if region != "" {
+		loadOptions = append(loadOptions, awsconfig.WithRegion(region))
+	}
+	cfg, err := awsconfig.LoadDefaultConfig(ctx, loadOptions...)
 	if err != nil {
 		return nil, err
 	}
-	cfg = ensureRegion(cfg)
-
-	client := &Client{
-		EC2:            ec2.NewFromConfig(cfg),
-		S3:             s3.NewFromConfig(cfg),
-		EKS:            eks.NewFromConfig(cfg),
-		ECS:            ecs.NewFromConfig(cfg),
-		ECR:            ecr.NewFromConfig(cfg),
-		Secrets:        secretsmanager.NewFromConfig(cfg),
-		SSM:            ssm.NewFromConfig(cfg),
-		CloudWatch:     cloudwatch.NewFromConfig(cfg),
-		CloudWatchLogs: cloudwatchlogs.NewFromConfig(cfg),
-		STS:            sts.NewFromConfig(cfg),
-		Region:         cfg.Region,
+	cfg, err = ensureRegion(cfg)
+	if err != nil {
+		return nil, err
 	}
+	_ = saveCachedCredentials(ctx, profile, cfg)
+
+	client := newClientFromConfig(cfg)
 
 	// Try to get account identity
-	_ = client.loadAccountIdentity(ctx)
-
-	return client, nil
-}
-
-// NewClientWithSSOCredentials creates a new AWS client with SSO credentials
-func NewClientWithSSOCredentials(ctx context.Context, creds *SSOCredentials, region, accountName string) (*Client, error) {
-	ctx, cancel := withDefaultTimeout(ctx, 2*time.Second)
-	defer cancel()
-
-	cfg, err := awsconfig.LoadDefaultConfig(ctx,
-		awsconfig.WithRegion(region),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
-			creds.AccessKeyID,
-			creds.SecretAccessKey,
-			creds.SessionToken,
-		)),
-	)
-	if err != nil {
-		return nil, err
-	}
-	cfg = ensureRegion(cfg)
-
-	client := &Client{
-		EC2:            ec2.NewFromConfig(cfg),
-		S3:             s3.NewFromConfig(cfg),
-		EKS:            eks.NewFromConfig(cfg),
-		ECS:            ecs.NewFromConfig(cfg),
-		ECR:            ecr.NewFromConfig(cfg),
-		Secrets:        secretsmanager.NewFromConfig(cfg),
-		SSM:            ssm.NewFromConfig(cfg),
-		CloudWatch:     cloudwatch.NewFromConfig(cfg),
-		CloudWatchLogs: cloudwatchlogs.NewFromConfig(cfg),
-		STS:            sts.NewFromConfig(cfg),
-		Region:         cfg.Region,
-		AccountName:    accountName,
-	}
-
-	// Get account identity
 	_ = client.loadAccountIdentity(ctx)
 
 	return client, nil
@@ -191,9 +146,10 @@ func (c *Client) GetAccountID() string {
 	return c.AccountID
 }
 
-// GetAccountName returns the AWS account name (from SSO)
-func (c *Client) GetAccountName() string {
-	return c.AccountName
+// RefreshAccountIdentity re-runs the STS caller-identity probe, e.g. after a
+// profile switch.
+func (c *Client) RefreshAccountIdentity(ctx context.Context) error {
+	return c.loadAccountIdentity(ctx)
 }
 
 // loadAccountIdentity loads the account ID using STS GetCallerIdentity
@@ -202,7 +158,9 @@ func (c *Client) loadAccountIdentity(ctx context.Context) error {
 		return nil
 	}
 
-	ctx, cancel := withDefaultTimeout(ctx, 2*time.Second)
+	// Unconditional timeout: Go keeps the earlier of parent/child deadlines, so
+	// the validity probe stays bounded even under a larger caller budget.
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
 	resp, err := c.STS.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
@@ -217,12 +175,11 @@ func (c *Client) loadAccountIdentity(ctx context.Context) error {
 	return nil
 }
 
-func ensureRegion(cfg aws.Config) aws.Config {
+func ensureRegion(cfg aws.Config) (aws.Config, error) {
 	if cfg.Region == "" {
-		// Provide a sane default so services that need a region do not fail silently.
-		cfg.Region = "eu-west-1"
+		return aws.Config{}, fmt.Errorf("no AWS region configured: set region in ~/.aws/config, AWS_REGION, or -region")
 	}
-	return cfg
+	return cfg, nil
 }
 
 func withDefaultTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {

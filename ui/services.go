@@ -8,47 +8,30 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
-	"github.com/aws/aws-sdk-go-v2/service/sts"
-	awsapp "github.com/noelruault/lazyawschic/apps/aws"
+	awsapp "github.com/noelruault/lazyaws/apps/aws"
 )
 
-func loadAccountData(ctx context.Context, client *awsapp.Client) ([]string, error) {
-	timeoutCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	ctx = timeoutCtx
-
-	accountID := client.GetAccountID()
-	accountName := client.GetAccountName()
-	region := client.GetRegion()
-
-	// Refresh identity if missing.
-	if accountID == "" && client.STS != nil {
-		if resp, err := client.STS.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{}); err == nil && resp.Account != nil {
-			accountID = *resp.Account
+func loadAccountData(ctx context.Context, client *awsapp.Client) ([]listRow, error) {
+	// Refresh identity if missing, through the client so the footer and this tab agree.
+	if client.GetAccountID() == "" {
+		if err := client.RefreshAccountIdentity(ctx); err != nil {
+			return nil, err
 		}
 	}
 
-	var items []string
-	if accountName != "" {
-		items = append(items, "Name: "+accountName)
+	var items []listRow
+	if accountID := client.GetAccountID(); accountID != "" {
+		items = append(items, listRow{Label: "Account ID: " + accountID})
 	}
-	if accountID != "" {
-		items = append(items, "Account ID: "+accountID)
-	}
-	if region != "" {
-		items = append(items, "Region: "+region)
+	if region := client.GetRegion(); region != "" {
+		items = append(items, listRow{Label: "Region: " + region})
 	}
 
 	return withFallback(items, "No account identity found"), nil
 }
 
-func loadEC2Data(ctx context.Context, client *awsapp.Client) ([]string, error) {
-	timeoutCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	ctx = timeoutCtx
-
+func loadEC2Data(ctx context.Context, client *awsapp.Client) ([]listRow, error) {
 	instances, err := client.ListInstances(ctx)
 	if err != nil {
 		return nil, err
@@ -66,7 +49,7 @@ func loadEC2Data(ctx context.Context, client *awsapp.Client) ([]string, error) {
 		return left < right
 	})
 
-	var items []string
+	var items []listRow
 	for _, inst := range instances {
 		label := inst.Name
 		if label == "" {
@@ -79,34 +62,27 @@ func loadEC2Data(ctx context.Context, client *awsapp.Client) ([]string, error) {
 		case inst.PrivateIP != "":
 			line += " " + inst.PrivateIP
 		}
-		items = append(items, line)
-		if len(items) >= maxListChunk {
-			break
-		}
+		items = append(items, listRow{ID: inst.ID, Label: line})
 	}
 
 	return withFallback(items, "No instances found"), nil
 }
 
-func loadECRData(ctx context.Context, client *awsapp.Client) ([]string, error) {
-	timeoutCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	ctx = timeoutCtx
-
+func loadECRData(ctx context.Context, client *awsapp.Client) ([]listRow, error) {
 	repos, err := client.ListECRRepositories(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	sort.Strings(repos)
-	return withFallback(limitItems(repos, maxListChunk), "No repositories found"), nil
+	var items []listRow
+	for _, repo := range repos {
+		items = append(items, listRow{ID: repo, Label: repo})
+	}
+	return withFallback(items, "No repositories found"), nil
 }
 
-func loadEKSData(ctx context.Context, client *awsapp.Client) ([]string, error) {
-	timeoutCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	ctx = timeoutCtx
-
+func loadEKSData(ctx context.Context, client *awsapp.Client) ([]listRow, error) {
 	clusters, err := client.ListEKSClusters(ctx)
 	if err != nil {
 		return nil, err
@@ -114,56 +90,19 @@ func loadEKSData(ctx context.Context, client *awsapp.Client) ([]string, error) {
 
 	sort.Slice(clusters, func(i, j int) bool { return clusters[i].Name < clusters[j].Name })
 
-	var items []string
+	var items []listRow
 	for _, cluster := range clusters {
 		line := fmt.Sprintf("%s (%s)", cluster.Name, cluster.Status)
 		if cluster.NodeCount > 0 {
 			line += fmt.Sprintf(" nodes:%d", cluster.NodeCount)
 		}
-		items = append(items, line)
-		if len(items) >= maxListChunk {
-			break
-		}
+		items = append(items, listRow{ID: cluster.Name, Label: line})
 	}
 
 	return withFallback(items, "No clusters found"), nil
 }
 
-func loadECSData(ctx context.Context, client *awsapp.Client) ([]string, error) {
-	timeoutCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	ctx = timeoutCtx
-
-	clusters, err := client.ListECSClusters(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	sort.Slice(clusters, func(i, j int) bool { return clusters[i].Name < clusters[j].Name })
-
-	var items []string
-	for _, c := range clusters {
-		line := fmt.Sprintf("%s (%s)", c.Name, c.Status)
-		if c.ActiveServicesCount > 0 {
-			line += fmt.Sprintf(" services:%d", c.ActiveServicesCount)
-		}
-		if c.RunningTasksCount > 0 {
-			line += fmt.Sprintf(" running:%d", c.RunningTasksCount)
-		}
-		items = append(items, line)
-		if len(items) >= maxListChunk {
-			break
-		}
-	}
-
-	return withFallback(items, "No ECS clusters found"), nil
-}
-
-func loadS3Data(ctx context.Context, client *awsapp.Client) ([]string, error) {
-	timeoutCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	ctx = timeoutCtx
-
+func loadS3Data(ctx context.Context, client *awsapp.Client) ([]listRow, error) {
 	buckets, err := client.ListBuckets(ctx)
 	if err != nil {
 		return nil, err
@@ -171,26 +110,19 @@ func loadS3Data(ctx context.Context, client *awsapp.Client) ([]string, error) {
 
 	sort.Slice(buckets, func(i, j int) bool { return buckets[i].Name < buckets[j].Name })
 
-	var items []string
+	var items []listRow
 	for _, b := range buckets {
 		line := b.Name
 		if len(b.CreationDate) >= 10 {
 			line += " (" + b.CreationDate[:10] + ")"
 		}
-		items = append(items, line)
-		if len(items) >= maxListChunk {
-			break
-		}
+		items = append(items, listRow{ID: b.Name, Label: line})
 	}
 
 	return withFallback(items, "No buckets found"), nil
 }
 
-func loadSecretsData(ctx context.Context, client *awsapp.Client) ([]string, error) {
-	timeoutCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	ctx = timeoutCtx
-
+func loadSecretsData(ctx context.Context, client *awsapp.Client) ([]listRow, error) {
 	secrets, err := client.ListSecrets(ctx)
 	if err != nil {
 		return nil, err
@@ -198,7 +130,7 @@ func loadSecretsData(ctx context.Context, client *awsapp.Client) ([]string, erro
 
 	sort.Slice(secrets, func(i, j int) bool { return secrets[i].Name < secrets[j].Name })
 
-	var items []string
+	var items []listRow
 	for _, s := range secrets {
 		line := s.Name
 		status := ""
@@ -211,27 +143,85 @@ func loadSecretsData(ctx context.Context, client *awsapp.Client) ([]string, erro
 			status = s.PrimaryRegion
 		}
 		if status != "" {
-			line += " — " + status
+			line += " | " + status
 		}
-		items = append(items, line)
-		if len(items) >= maxListChunk {
-			break
-		}
+		items = append(items, listRow{ID: s.Name, Label: line})
 	}
 
 	return withFallback(items, "No secrets found"), nil
 }
 
-func limitItems(items []string, maxItems int) []string {
-	if len(items) <= maxItems {
-		return items
+// formatSecretDetail flattens secret metadata into detail lines; the sensitive value is fetched separately on reveal.
+func formatSecretDetail(d *awsapp.SecretDetails) []string {
+	const timeLayout = "2006-01-02 15:04:05"
+	lines := []string{"ARN: " + d.Arn}
+	if d.Description != "" {
+		lines = append(lines, "Description: "+d.Description)
 	}
-	return items[:maxItems]
+	if d.CreatedAt != nil {
+		lines = append(lines, "Created: "+d.CreatedAt.Format(timeLayout))
+	}
+	if d.LastChanged != nil {
+		lines = append(lines, "Last changed: "+d.LastChanged.Format(timeLayout))
+	}
+	if d.LastRotated != nil {
+		lines = append(lines, "Last rotated: "+d.LastRotated.Format(timeLayout))
+	}
+	if d.KMSKeyID != "" {
+		lines = append(lines, "KMS key: "+d.KMSKeyID)
+	}
+	if d.RotationEnabled {
+		rot := "Rotation: enabled"
+		if d.RotationARN != "" {
+			rot += " via " + d.RotationARN
+		}
+		lines = append(lines, rot)
+		if d.Rotation != nil {
+			if d.Rotation.AutomaticallyAfterDays != nil {
+				lines = append(lines, fmt.Sprintf("Rotation interval: every %d days", *d.Rotation.AutomaticallyAfterDays))
+			}
+			if d.Rotation.ScheduleExpression != nil {
+				lines = append(lines, "Rotation schedule: "+*d.Rotation.ScheduleExpression)
+			}
+		}
+		if d.NextRotation != nil {
+			lines = append(lines, "Next rotation: "+d.NextRotation.Format(timeLayout))
+		}
+	} else {
+		lines = append(lines, "Rotation: disabled")
+	}
+	if len(d.Replication) > 0 {
+		lines = append(lines, "Replication:")
+		for _, r := range d.Replication {
+			region := ""
+			if r.Region != nil {
+				region = *r.Region
+			}
+			lines = append(lines, fmt.Sprintf("  %s: %s", region, r.Status))
+		}
+	}
+	if len(d.Versions) > 0 {
+		lines = append(lines, "Versions:")
+		for _, v := range d.Versions {
+			entry := "  "
+			if v.VersionId != nil {
+				entry += *v.VersionId
+			}
+			if len(v.VersionStages) > 0 {
+				entry += " [" + strings.Join(v.VersionStages, ",") + "]"
+			}
+			if v.CreatedDate != nil {
+				entry += " " + v.CreatedDate.Format(timeLayout)
+			}
+			lines = append(lines, entry)
+		}
+	}
+	return lines
 }
 
-func withFallback(items []string, fallback string) []string {
+func withFallback(items []listRow, fallback string) []listRow {
 	if len(items) == 0 {
-		return []string{fallback}
+		return []listRow{{Label: fallback}}
 	}
 	return items
 }

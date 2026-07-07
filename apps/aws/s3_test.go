@@ -33,6 +33,26 @@ func TestBucketEmptyRegion(t *testing.T) {
 	}
 }
 
+func TestBucketRegionFromLocationConstraint(t *testing.T) {
+	tests := []struct {
+		name       string
+		constraint string
+		expected   string
+	}{
+		{"empty means us-east-1", "", "us-east-1"},
+		{"us-east-1 passthrough", "us-east-1", "us-east-1"},
+		{"eu-west-1", "eu-west-1", "eu-west-1"},
+		{"arbitrary region", "ap-southeast-4", "ap-southeast-4"},
+	}
+
+	for _, tt := range tests {
+		if got := bucketRegionFromLocationConstraint(tt.constraint); got != tt.expected {
+			t.Errorf("%s: bucketRegionFromLocationConstraint(%q) = %q, expected %q",
+				tt.name, tt.constraint, got, tt.expected)
+		}
+	}
+}
+
 func TestS3Object(t *testing.T) {
 	// Test S3Object struct creation for a file
 	file := S3Object{

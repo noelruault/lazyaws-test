@@ -1,0 +1,13 @@
+                                                                                          
+  ╭──────────╮╭─────╮╭─────╮╭─────╮╭─────╮╭────╮╭─────────╮                               
+  │ Accounts ││ ECS ││ ECR ││ EKS ││ EC2 ││ S3 ││ Secrets │                               
+  ┴──────────┴┘     └┴─────┴┴─────┴┴─────┴┴────┴┴─────────┴───────────────────────────────
+                                                                                          
+  Task logs: abc123                                                                       
+  ─────────────────                                                                       
+    error: no log stream found for task (r to retry)                                      
+                                                                                          
+  ↑/↓ or PgUp/PgDn scroll. Esc/Backspace back. r reload. q quit.                          
+                                                                                          
+   no credentials (default)  profile: default | region: auto                              
+                                                                                          

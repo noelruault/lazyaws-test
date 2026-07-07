@@ -1,0 +1,27 @@
+                                                                                          
+  ╭──────────╮╭─────╮╭─────╮╭─────╮╭─────╮╭────╮╭─────────╮                               
+  │ Accounts ││ ECS ││ ECR ││ EKS ││ EC2 ││ S3 ││ Secrets │                               
+  ┴──────────┴┘     └┴─────┴┴─────┴┴─────┴┴────┴┴─────────┴───────────────────────────────
+                                                                                          
+  ECS Clusters                                                                            
+  ────────────                                                                            
+    → prod (ACTIVE) services:4 running:12                                                 
+      staging (ACTIVE) services:2 running:3                                               
+  ╭──────────╮╭───────╮╭──────╮                                                           
+  │ Services ││ Tasks ││ Tags │                                                           
+  ┘          └┴───────┴┴──────┴───────────────────────────────────────────────────────────
+  Services                                                                                
+  ────────                                                                                
+    → api (ACTIVE) desired:3 running:3                                                    
+      worker (ACTIVE) desired:2 running:2                                                 
+                                                                                          
+  Service information                                                                     
+  ───────────────────                                                                     
+    Name: api                                                                             
+    Status: ACTIVE | Launch: FARGATE                                                      
+                                                                                          
+  ←/→ or 1-7 switch tabs. ↑/↓ move, Enter drill, l task logs, Esc/Backspace up, Tab detail
+  tabs, r refresh, q quit.                                                                
+                                                                                          
+   no credentials (default)  profile: default | region: auto                              
+                                                                                          

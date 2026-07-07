@@ -1,0 +1,28 @@
+                                                                                          
+  ╭──────────╮╭─────╮╭─────╮╭─────╮╭─────╮╭────╮╭─────────╮                               
+  │ Accounts ││ ECS ││ ECR ││ EKS ││ EC2 ││ S3 ││ Secrets │                               
+  ┘          └┴─────┴┴─────┴┴─────┴┴─────┴┴────┴┴─────────┴───────────────────────────────
+                                                                                          
+  Accounts                                                                                
+  ────────                                                                                
+    Account ID: 123456789012                                                              
+    Profiles:                                                                             
+      profile-19                                                                          
+      profile-20                                                                          
+      profile-21                                                                          
+      profile-22                                                                          
+      profile-23                                                                          
+      profile-24                                                                          
+    → profile-25                                                                          
+      profile-26                                                                          
+      profile-27                                                                          
+      profile-28                                                                          
+      profile-29                                                                          
+      profile-30                                                                          
+      profile-31                                                                          
+    showing 20-32 of 40                                                                   
+                                                                                          
+  ←/→ or 1-7 switch tabs. ↑/↓ move, Enter select, r refresh, q quit.                      
+                                                                                          
+   no credentials (default)  profile: default | region: auto                              
+                                                                                          

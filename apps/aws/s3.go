@@ -126,12 +126,16 @@ func (c *Client) GetBucketRegion(ctx context.Context, bucketName string) (string
 		return "", fmt.Errorf("failed to get bucket location: %w", err)
 	}
 
-	// Empty location means eu-west-1
-	if result.LocationConstraint == "" {
-		return "eu-west-1", nil
-	}
+	return bucketRegionFromLocationConstraint(string(result.LocationConstraint)), nil
+}
 
-	return string(result.LocationConstraint), nil
+// bucketRegionFromLocationConstraint maps an S3 LocationConstraint to a region name.
+// Buckets in us-east-1 report an empty constraint.
+func bucketRegionFromLocationConstraint(constraint string) string {
+	if constraint == "" {
+		return "us-east-1"
+	}
+	return constraint
 }
 
 // ListObjects retrieves objects in an S3 bucket with optional prefix and pagination
@@ -449,8 +453,8 @@ func (c *Client) CreateBucket(ctx context.Context, bucketName, region string) er
 		Bucket: &bucketName,
 	}
 
-	// If not eu-west-1, set location constraint
-	if region != "eu-west-1" && region != "" {
+	// us-east-1 rejects an explicit location constraint
+	if region != "" && region != "us-east-1" {
 		input.CreateBucketConfiguration = &types.CreateBucketConfiguration{
 			LocationConstraint: types.BucketLocationConstraint(region),
 		}

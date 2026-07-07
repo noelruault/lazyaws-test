@@ -28,31 +28,31 @@ type Tag struct {
 
 // InstanceDetails contains comprehensive EC2 instance information
 type InstanceDetails struct {
-	Instance                // Embed basic instance info
-	LaunchTime       string
-	VpcID            string
-	SubnetID         string
-	KeyName          string
-	Architecture     string
-	Platform         string
-	RootDeviceType   string
-	Monitoring       string
+	Instance           // Embed basic instance info
+	LaunchTime         string
+	VpcID              string
+	SubnetID           string
+	KeyName            string
+	Architecture       string
+	Platform           string
+	RootDeviceType     string
+	Monitoring         string
 	IamInstanceProfile string
-	SecurityGroups   []SecurityGroup
-	BlockDevices     []BlockDevice
-	NetworkInterfaces []NetworkInterface
-	InstanceTypeInfo *InstanceTypeInfo
+	SecurityGroups     []SecurityGroup
+	BlockDevices       []BlockDevice
+	NetworkInterfaces  []NetworkInterface
+	InstanceTypeInfo   *InstanceTypeInfo
 }
 
 // InstanceTypeInfo contains specifications for an instance type
 type InstanceTypeInfo struct {
-	InstanceType         string
-	VCpus                int32
-	Memory               int64 // in MiB
-	NetworkPerformance   string
-	StorageType          string
-	EbsOptimized         bool
-	InstanceStorageGB    int64
+	InstanceType           string
+	VCpus                  int32
+	Memory                 int64 // in MiB
+	NetworkPerformance     string
+	StorageType            string
+	EbsOptimized           bool
+	InstanceStorageGB      int64
 	SupportedArchitectures []string
 }
 
@@ -64,54 +64,61 @@ type SecurityGroup struct {
 
 // BlockDevice represents an attached volume
 type BlockDevice struct {
-	DeviceName string
-	VolumeID   string
-	VolumeSize int32
-	VolumeType string
+	DeviceName          string
+	VolumeID            string
+	VolumeSize          int32
+	VolumeType          string
 	DeleteOnTermination bool
 }
 
 // NetworkInterface represents a network interface
 type NetworkInterface struct {
-	ID               string
-	PrivateIP        string
-	PublicIP         string
-	SubnetID         string
-	VpcID            string
-	MacAddress       string
-	SecurityGroups   []SecurityGroup
+	ID             string
+	PrivateIP      string
+	PublicIP       string
+	SubnetID       string
+	VpcID          string
+	MacAddress     string
+	SecurityGroups []SecurityGroup
 }
 
 // ListInstances retrieves all EC2 instances
 func (c *Client) ListInstances(ctx context.Context) ([]Instance, error) {
 	input := &ec2.DescribeInstancesInput{}
-	result, err := c.EC2.DescribeInstances(ctx, input)
-	if err != nil {
-		return nil, fmt.Errorf("failed to describe instances: %w", err)
-	}
-
 	var instances []Instance
-	for _, reservation := range result.Reservations {
-		for _, inst := range reservation.Instances {
-			instance := Instance{
-				ID:           getString(inst.InstanceId),
-				State:        string(inst.State.Name),
-				InstanceType: string(inst.InstanceType),
-				AZ:           getString(inst.Placement.AvailabilityZone),
-				PublicIP:     getString(inst.PublicIpAddress),
-				PrivateIP:    getString(inst.PrivateIpAddress),
-			}
-
-			// Extract Name tag
-			instance.Name = getNameTag(inst.Tags)
-
-			// Extract all tags
-			for _, tag := range inst.Tags {
-				instance.Tags = append(instance.Tags, Tag{Key: getString(tag.Key), Value: getString(tag.Value)})
-			}
-
-			instances = append(instances, instance)
+	for {
+		result, err := c.EC2.DescribeInstances(ctx, input)
+		if err != nil {
+			return nil, fmt.Errorf("failed to describe instances: %w", err)
 		}
+
+		for _, reservation := range result.Reservations {
+			for _, inst := range reservation.Instances {
+				instance := Instance{
+					ID:           getString(inst.InstanceId),
+					State:        string(inst.State.Name),
+					InstanceType: string(inst.InstanceType),
+					AZ:           getString(inst.Placement.AvailabilityZone),
+					PublicIP:     getString(inst.PublicIpAddress),
+					PrivateIP:    getString(inst.PrivateIpAddress),
+				}
+
+				// Extract Name tag
+				instance.Name = getNameTag(inst.Tags)
+
+				// Extract all tags
+				for _, tag := range inst.Tags {
+					instance.Tags = append(instance.Tags, Tag{Key: getString(tag.Key), Value: getString(tag.Value)})
+				}
+
+				instances = append(instances, instance)
+			}
+		}
+
+		if result.NextToken == nil {
+			break
+		}
+		input.NextToken = result.NextToken
 	}
 
 	return instances, nil
@@ -322,13 +329,13 @@ func (c *Client) TerminateInstance(ctx context.Context, instanceID string) error
 
 // InstanceStatus represents the health status of an EC2 instance
 type InstanceStatus struct {
-	InstanceID         string
-	InstanceState      string
-	SystemStatus       string
-	InstanceStatus     string
-	SystemStatusOk     bool
-	InstanceStatusOk   bool
-	ScheduledEvents    []ScheduledEvent
+	InstanceID       string
+	InstanceState    string
+	SystemStatus     string
+	InstanceStatus   string
+	SystemStatusOk   bool
+	InstanceStatusOk bool
+	ScheduledEvents  []ScheduledEvent
 }
 
 // ScheduledEvent represents a scheduled maintenance event
@@ -437,7 +444,7 @@ func (c *Client) GetInstanceTypeInfo(ctx context.Context, instanceType string) (
 	if typeInfo.EbsInfo != nil {
 		if typeInfo.EbsInfo.EbsOptimizedSupport != "" {
 			info.EbsOptimized = (string(typeInfo.EbsInfo.EbsOptimizedSupport) == "default" ||
-								 string(typeInfo.EbsInfo.EbsOptimizedSupport) == "supported")
+				string(typeInfo.EbsInfo.EbsOptimizedSupport) == "supported")
 		}
 	}
 

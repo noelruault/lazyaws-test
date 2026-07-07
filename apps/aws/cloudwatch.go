@@ -11,14 +11,14 @@ import (
 
 // InstanceMetrics represents CloudWatch metrics for an EC2 instance
 type InstanceMetrics struct {
-	InstanceID       string
-	CPUUtilization   float64
-	NetworkIn        float64
-	NetworkOut       float64
-	DiskReadBytes    float64
-	DiskWriteBytes   float64
+	InstanceID        string
+	CPUUtilization    float64
+	NetworkIn         float64
+	NetworkOut        float64
+	DiskReadBytes     float64
+	DiskWriteBytes    float64
 	StatusCheckFailed int
-	Period           string
+	Period            string
 }
 
 // GetInstanceMetrics retrieves CloudWatch metrics for an EC2 instance
