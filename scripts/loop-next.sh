@@ -23,7 +23,7 @@ built_ids() { grep -oE '`[a-z0-9-]+`' "$BUILT" 2>/dev/null | tr -d '`'; grep -oE
 is_built() { built_ids | grep -qxF "$1"; }
 open_ids() { grep -oE '^- \[ \] `[a-z0-9-]+`' | grep -oE '`[a-z0-9-]+`' | tr -d '`'; }
 
-REV_MD="$(git show "origin/$REVIEW_BRANCH:docs/$DOCS/review-backlog.md" 2>/dev/null || true)"
+REV_MD="$(git show "origin/$REVIEW_BRANCH:docs/$DOCS/review-backlog.md" 2>/dev/null || git show "$REVIEW_BRANCH:docs/$DOCS/review-backlog.md" 2>/dev/null || true)"
 if [ -n "$REV_MD" ]; then
   while IFS= read -r id; do
     [ -z "$id" ] && continue
