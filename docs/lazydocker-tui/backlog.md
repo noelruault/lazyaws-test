@@ -4,7 +4,9 @@ Stage-ordered (`s1`→`s6`, per contract §3 "Order of landing"). Build the topm
 
 ## Stage 1 — library code, no UI wiring (contract §2.1, §2.3, §2.4, §2.16)
 
-- [ ] `s1-deps-gocui` — go.mod: remove bubbletea + lipgloss (and transitive tree); add jesseduffield/gocui fork (NOT jroimartin/gocui), jesseduffield/lazycore, mattn/go-runewidth, fatih/color, samber/lo
+- [x] `s1-deps-gocui` — SPLIT (dependency ordering, not size): can't land green in one cycle — removing bubbletea/lipgloss while old `ui/*.go` still imports them breaks `go build`. Add half = `s1-deps-gocuia`, remove half = `s1-deps-gocuib` (below).
+- [ ] `s1-deps-gocuia` — go.mod: ADD jesseduffield/gocui fork (NOT jroimartin/gocui) @v0.3.1-0.20240418080333-8cd33929c513, jesseduffield/lazycore, fatih/color, samber/lo (versions pinned to lazydocker's go.mod); mattn/go-runewidth already present at v0.0.16 (≥ lazydocker's 0.0.15, don't downgrade). Deps sit as `// indirect` until stage-1 library code imports them.
+- [ ] `s1-deps-gocuib` — go.mod: REMOVE bubbletea + lipgloss + bubbles (and transitive tree), then `go mod tidy`. MUST land WITH/AFTER `s2-bootstrap-delete-old-ui` — old `ui/*.go` still imports them, so removing earlier breaks `go build` (gate goes red).
 - [ ] `s1-tasks-manager` — ui/tasks/tasks.go: TaskManager port — NewTask cancel+await previous, taskID staleness check, NewTickerTask, Close() with 3s kill timeout; sync.Mutex + log/slog (no deadlock/logrus)
 - [ ] `s1-panels-filteredlist` — ui/panels/filtered_list.go + list_panel.go: FilteredList[T] (Filter/Sort/TryGet), ListPanel[T] (SelectedIdx, cursor clamp, next/prev line)
 - [ ] `s1-panels-sidelist` — ui/panels/side_list_panel.go + context_state.go: SideListPanel[T comparable] (GetTableCells, Sort, Filter, OnSelect, OnClick, NoItemsMessage, Hide, DisableFilter, RerenderList, HandleSelect), ContextState[T] (GetMainTabs, GetItemContextCacheKey / ObjectKey mechanism), IGui interface
