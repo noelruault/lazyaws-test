@@ -10,10 +10,20 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/fatih/color"
 	"github.com/mattn/go-runewidth"
 )
 
 var decoloriseRe = regexp.MustCompile(`\x1B\[([0-9]{1,2}(;[0-9]{1,2})?)?[mK]`)
+
+// ColoredString colours a string with a single fatih/color attribute.
+// FgWhite is treated as "leave uncoloured" (light-terminal friendly), matching lazydocker's pkg/utils convention. The rest of pkg/utils is ported in stage 2.
+func ColoredString(str string, colorAttribute color.Attribute) string {
+	if colorAttribute == color.FgWhite {
+		return str
+	}
+	return color.New(colorAttribute).SprintFunc()(str)
+}
 
 // Decolorise strips a string of ANSI colour escapes.
 func Decolorise(str string) string {
