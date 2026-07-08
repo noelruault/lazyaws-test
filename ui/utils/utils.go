@@ -1,18 +1,51 @@
 // Package utils holds pure display helpers ported from lazydocker's pkg/utils
 // (MIT, © 2018 Jesse Duffield), adapted for lazyaws.
 //
-// Only the table-rendering helpers land here for now — they back
-// SideListPanel.RerenderList. The rest of pkg/utils (FormatMap, colour helpers, etc.) is ported in stage 2 (s2-gui-focus-viewhelpers), which is scoped to "port only what's missing".
+// Table-rendering helpers back SideListPanel.RerenderList; NormalizeLinefeeds/FormatMap were added by s2-gui-focus-viewhelpersa. Only the pkg/utils members lazyaws actually uses are ported.
 package utils
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/fatih/color"
 	"github.com/mattn/go-runewidth"
 )
+
+// NormalizeLinefeeds removes all Windows and Mac style line feeds.
+func NormalizeLinefeeds(str string) string {
+	str = strings.Replace(str, "\r\n", "\n", -1)
+	str = strings.Replace(str, "\r", "", -1)
+	return str
+}
+
+// FormatMapItem formats a single key/value pair for display in a map.
+func FormatMapItem(padding int, k string, v interface{}) string {
+	return fmt.Sprintf("%s%s %v\n", strings.Repeat(" ", padding), ColoredString(k+":", color.FgYellow), fmt.Sprintf("%v", v))
+}
+
+// FormatMap formats a map for display, one padded key/value per line, keys sorted.
+func FormatMap(padding int, m map[string]string) string {
+	if len(m) == 0 {
+		return "none\n"
+	}
+
+	output := "\n"
+
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		output += FormatMapItem(padding, key, m[key])
+	}
+
+	return output
+}
 
 var decoloriseRe = regexp.MustCompile(`\x1B\[([0-9]{1,2}(;[0-9]{1,2})?)?[mK]`)
 

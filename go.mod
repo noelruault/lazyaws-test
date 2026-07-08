@@ -24,6 +24,7 @@ require (
 	github.com/jesseduffield/lazycore v0.0.0-20221023210126-718a4caea996
 	github.com/mattn/go-runewidth v0.0.16
 	github.com/samber/lo v1.31.0
+	github.com/spkg/bom v0.0.0-20160624110644-59b7046e48ad
 )
 
 require (
