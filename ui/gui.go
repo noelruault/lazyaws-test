@@ -1,0 +1,138 @@
+// Package ui is the lazyaws port of lazydocker's gocui TUI (MIT, © 2018 Jesse Duffield).
+// gui.go holds the Gui type and its state; Run()/setPanels() land in s2-gui-core-viewsb.
+package ui
+
+import (
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/jesseduffield/gocui"
+
+	"github.com/noelruault/lazyaws/apps/aws"
+	"github.com/noelruault/lazyaws/config"
+	"github.com/noelruault/lazyaws/ui/panels"
+	"github.com/noelruault/lazyaws/ui/tasks"
+)
+
+// Gui wraps the gocui Gui object which handles rendering and events.
+type Gui struct {
+	g           *gocui.Gui
+	Log         *slog.Logger
+	State       guiState
+	Config      *config.Config
+	taskManager *tasks.TaskManager
+	ErrorChan   chan error
+	Views       Views
+
+	// if we've suspended the gui (e.g. switched to a subprocess) we pause background refreshes so they don't fight the child process for the tty.
+	PauseBackgroundThreads bool
+
+	Mutexes
+
+	Panels Panels
+
+	// Client is the AWS client for the currently selected profile. Swapped wholesale on profile switch (see s2-profile-panel).
+	Client *aws.Client
+
+	// Gen is bumped on every profile switch; every async completion handler checks msg.gen == gui.Gen before applying its result, so results from a superseded profile are dropped.
+	Gen int
+
+	// Profiles is the list of AWS profiles offered by the profile panel.
+	Profiles []string
+}
+
+// Panels holds one SideListPanel per side view. ECS (needs *ecsRow, s3) and
+// Menu (needs types.MenuItem, s2-popups) are appended when their tickets land.
+type Panels struct {
+	Profile *panels.SideListPanel[string]
+	EC2     *panels.SideListPanel[*aws.Instance]
+	S3      *panels.SideListPanel[*aws.Bucket]
+	EKS     *panels.SideListPanel[*aws.EKSCluster]
+	ECR     *panels.SideListPanel[*aws.ECRRepository]
+	Secrets *panels.SideListPanel[*aws.SecretSummary]
+}
+
+type Mutexes struct {
+	SubprocessMutex sync.Mutex
+	ViewStackMutex  sync.Mutex
+}
+
+// mainPanelState.ObjectKey identifies the context currently rendered in the main panel (e.g. "ec2-<id>-logs"); when it changes we know to re-run the backing task. Set via ShouldRefresh (s2-gui-focus-viewhelpers).
+type mainPanelState struct {
+	ObjectKey string
+}
+
+type panelStates struct {
+	Main *mainPanelState
+}
+
+type guiState struct {
+	// the names of views in the current focus stack (last item is the current view)
+	ViewStack  []string
+	Panels     *panelStates
+	ScreenMode WindowMaximisation
+
+	// Filter tracks manual "/" filtering of the current side panel.
+	Filter filterState
+}
+
+type filterState struct {
+	// active is true while typing in the filter view or after committing it.
+	active bool
+	// panel is the side panel being filtered.
+	panel panels.ISideListPanel
+	// needle is the substring being filtered on.
+	needle string
+}
+
+// WindowMaximisation determines how much space the selected window takes up.
+type WindowMaximisation int
+
+const (
+	SCREEN_NORMAL WindowMaximisation = iota
+	SCREEN_HALF
+	SCREEN_FULL
+)
+
+// getScreenMode resolves the initial screen mode.
+// ponytail: hardcoded to normal until s6-user-config exists; then read cfg.Gui.ScreenMode ("normal"|"half"|"fullscreen").
+func getScreenMode(_ *config.Config) WindowMaximisation {
+	return SCREEN_NORMAL
+}
+
+// NewGui builds a new gui handler. Run() (s2-gui-core-viewsb) starts the mainloop.
+func NewGui(cfg *config.Config, client *aws.Client, errorChan chan error) (*Gui, error) {
+	initialState := guiState{
+		Panels: &panelStates{
+			Main: &mainPanelState{ObjectKey: ""},
+		},
+		ViewStack:  []string{},
+		ScreenMode: getScreenMode(cfg),
+	}
+
+	gui := &Gui{
+		Log:         slog.Default(),
+		State:       initialState,
+		Config:      cfg,
+		taskManager: tasks.NewTaskManager(slog.Default()),
+		ErrorChan:   errorChan,
+		Client:      client,
+	}
+
+	return gui, nil
+}
+
+// goEvery runs function every interval on a background goroutine, skipping ticks while background threads are paused (subprocess active).
+func (gui *Gui) goEvery(interval time.Duration, function func() error) {
+	_ = function() // time.Tick doesn't run immediately, so fire once up front
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for range ticker.C {
+			if !gui.PauseBackgroundThreads {
+				_ = function()
+			}
+		}
+	}()
+}
