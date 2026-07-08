@@ -6,7 +6,9 @@
 # Prints exactly ONE id to build (or DONE):
 #   1. reviewer fixes FIRST: oldest unbuilt `- [ ] `rev-*`` from origin/<review-branch>'s
 #      review-backlog.md, not already in built.md;
-#   2. else the topmost unbuilt `- [ ] `id`` in backlog.md, not already in built.md;
+#   2. else the topmost unbuilt `- [ ] `id`` in backlog.md, not already in built.md,
+#      whose optional `(needs: `<dep-id>`)` annotation (if any) is already built —
+#      an unbuilt dependency makes the loop skip that id (dependency-inverted tickets);
 #   3. else "DONE".
 # Usage: scripts/loop-next.sh [<docs-subdir>] [<review-branch>]
 set -euo pipefail
@@ -31,11 +33,24 @@ if [ -n "$REV_MD" ]; then
   done < <(printf '%s\n' "$REV_MD" | open_ids)
 fi
 
+# emit "<id>\t<needs-id-or-empty>" for each open `- [ ]` backlog line.
+# `|| true` guards each grep so a no-match doesn't trip `set -e` via a failed
+# command substitution (only the `(needs: ...)` grep is genuinely optional).
+open_lines() {
+  grep -E '^- \[ \] `[a-z0-9-]+`' | while IFS= read -r line; do
+    id="$(printf '%s' "$line" | grep -oE '`[a-z0-9-]+`' | head -1 | tr -d '`' || true)"
+    needs="$(printf '%s' "$line" | grep -oiE '\(needs: *`?[a-z0-9-]+' | grep -oE '[a-z0-9-]+' | tail -1 || true)"
+    printf '%s\t%s\n' "$id" "$needs"
+  done
+}
+
 if [ -f "$BACKLOG" ]; then
-  while IFS= read -r id; do
+  while IFS=$'\t' read -r id needs; do
     [ -z "$id" ] && continue
-    is_built "$id" || { echo "$id"; exit 0; }
-  done < <(open_ids < "$BACKLOG")
+    if is_built "$id"; then continue; fi
+    if [ -n "$needs" ] && ! is_built "$needs"; then continue; fi
+    echo "$id"; exit 0
+  done < <(open_lines < "$BACKLOG")
 fi
 
 echo "DONE"
