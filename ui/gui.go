@@ -25,6 +25,12 @@ type Gui struct {
 	ErrorChan   chan error
 	Views       Views
 
+	// statusManager backs the appStatus spinner in the bottom line (WithWaitingStatus).
+	statusManager *statusManager
+
+	// Version is shown in the information view; injected by the bootstrap (s2-bootstrap-delete-old-ui) since the build-time string lives in package main.
+	Version string
+
 	// if we've suspended the gui (e.g. switched to a subprocess) we pause background refreshes so they don't fight the child process for the tty.
 	PauseBackgroundThreads bool
 
@@ -112,12 +118,13 @@ func NewGui(cfg *config.Config, client *aws.Client, errorChan chan error) (*Gui,
 	}
 
 	gui := &Gui{
-		Log:         slog.Default(),
-		State:       initialState,
-		Config:      cfg,
-		taskManager: tasks.NewTaskManager(slog.Default()),
-		ErrorChan:   errorChan,
-		Client:      client,
+		Log:           slog.Default(),
+		State:         initialState,
+		Config:        cfg,
+		statusManager: &statusManager{},
+		taskManager:   tasks.NewTaskManager(slog.Default()),
+		ErrorChan:     errorChan,
+		Client:        client,
 	}
 
 	return gui, nil

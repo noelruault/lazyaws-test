@@ -10,10 +10,18 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/fatih/color"
 	"github.com/mattn/go-runewidth"
 )
+
+// Loader returns the current frame of a spinner, advancing every 50ms off the wall clock.
+func Loader() string {
+	characters := "|/-\\"
+	index := time.Now().UnixNano() / 50000000 % int64(len(characters))
+	return characters[index : index+1]
+}
 
 // NormalizeLinefeeds removes all Windows and Mac style line feeds.
 func NormalizeLinefeeds(str string) string {
