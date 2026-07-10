@@ -150,6 +150,11 @@ func (gui *Gui) renderSecretsConfig(secret *aws.SecretSummary) tasks.TaskFunc {
 }
 
 func formatSecretsConfig(d *aws.SecretDetails) string {
+	consoleURL := ""
+	if d.PrimaryRegion != "" {
+		consoleURL = fmt.Sprintf("https://%s.console.aws.amazon.com/secretsmanager/secret?name=%s&region=%s", d.PrimaryRegion, d.Name, d.PrimaryRegion)
+	}
+
 	fields := map[string]string{
 		"Name":         d.Name,
 		"ARN":          d.Arn,
@@ -159,6 +164,7 @@ func formatSecretsConfig(d *aws.SecretDetails) string {
 		"KMS key":      orDash(d.KMSKeyID),
 		"Rotation":     formatSecretRotation(d),
 		"Last rotated": formatSecretsTime(d.LastRotated),
+		"Console":      consoleURL,
 	}
 	if d.DeletedDate != nil {
 		fields["Status"] = "pending deletion (deletes " + d.DeletedDate.Format(time.RFC3339) + ")"
