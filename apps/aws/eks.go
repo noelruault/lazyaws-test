@@ -67,6 +67,44 @@ type EKSAddon struct {
 	ServiceAccountRole string
 }
 
+// AccessEntry represents an EKS access entry (IAM-to-Kubernetes RBAC mapping)
+type AccessEntry struct {
+	PrincipalArn   string
+	AccessEntryArn string
+	CreatedAt      string
+	ModifiedAt     string
+	Type           string // USER, ROLE, or FEDERATION_ACCOUNT
+}
+
+// FargateProfile represents an EKS Fargate profile
+type FargateProfile struct {
+	Name             string
+	ClusterName      string
+	Status           string
+	CreatedAt        string
+	Selectors        []string // namespace summary
+	PodExecutionRole string
+}
+
+// ClusterInsight represents a cluster health issue/insight
+type ClusterInsight struct {
+	ID                 string
+	Name               string
+	Status             string
+	Category           string
+	Description        string
+	LastRefreshTime    string
+	LastTransitionTime string
+}
+
+// PodIdentityAssociation represents a Pod Identity association
+type PodIdentityAssociation struct {
+	ServiceAccountName string
+	ServiceAccountNS   string
+	AssociationArn     string
+	AssociationId      string
+}
+
 // ListEKSClusters retrieves all EKS clusters in the current region
 func (c *Client) ListEKSClusters(ctx context.Context) ([]EKSCluster, error) {
 	input := &eks.ListClustersInput{}
@@ -400,4 +438,222 @@ func (c *Client) countNodeGroupNodes(ctx context.Context, clusterName string) (i
 	}
 
 	return totalNodes, nil
+}
+
+// ListAccessEntries lists all access entries for a cluster
+func (c *Client) ListAccessEntries(ctx context.Context, clusterName string) ([]AccessEntry, error) {
+	input := &eks.ListAccessEntriesInput{
+		ClusterName: &clusterName,
+	}
+
+	var entries []AccessEntry
+	for {
+		result, err := c.EKS.ListAccessEntries(ctx, input)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list access entries: %w", err)
+		}
+
+		for _, arn := range result.AccessEntries {
+			detail, err := c.DescribeAccessEntry(ctx, clusterName, arn)
+			if err != nil {
+				entries = append(entries, AccessEntry{
+					PrincipalArn: arn,
+					Type:         "unknown",
+				})
+				continue
+			}
+			entries = append(entries, *detail)
+		}
+
+		if result.NextToken == nil {
+			break
+		}
+		input.NextToken = result.NextToken
+	}
+
+	return entries, nil
+}
+
+// DescribeAccessEntry gets details about a specific access entry
+func (c *Client) DescribeAccessEntry(ctx context.Context, clusterName, principalArn string) (*AccessEntry, error) {
+	input := &eks.DescribeAccessEntryInput{
+		ClusterName:  &clusterName,
+		PrincipalArn: &principalArn,
+	}
+
+	result, err := c.EKS.DescribeAccessEntry(ctx, input)
+	if err != nil {
+		return nil, fmt.Errorf("failed to describe access entry: %w", err)
+	}
+
+	entry := &AccessEntry{
+		PrincipalArn:   getString(result.AccessEntry.PrincipalArn),
+		AccessEntryArn: getString(result.AccessEntry.AccessEntryArn),
+	}
+
+	if result.AccessEntry.Type != nil {
+		entry.Type = *result.AccessEntry.Type
+	}
+
+	if result.AccessEntry.CreatedAt != nil {
+		entry.CreatedAt = result.AccessEntry.CreatedAt.Format("2006-01-02 15:04:05")
+	}
+
+	if result.AccessEntry.ModifiedAt != nil {
+		entry.ModifiedAt = result.AccessEntry.ModifiedAt.Format("2006-01-02 15:04:05")
+	}
+
+	return entry, nil
+}
+
+// ListFargateProfiles lists all Fargate profiles for a cluster
+func (c *Client) ListFargateProfiles(ctx context.Context, clusterName string) ([]FargateProfile, error) {
+	input := &eks.ListFargateProfilesInput{
+		ClusterName: &clusterName,
+	}
+
+	var profiles []FargateProfile
+	for {
+		result, err := c.EKS.ListFargateProfiles(ctx, input)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list Fargate profiles: %w", err)
+		}
+
+		for _, profileName := range result.FargateProfileNames {
+			detail, err := c.DescribeFargateProfile(ctx, clusterName, profileName)
+			if err != nil {
+				profiles = append(profiles, FargateProfile{
+					Name:        profileName,
+					ClusterName: clusterName,
+					Status:      "unknown",
+				})
+				continue
+			}
+			profiles = append(profiles, *detail)
+		}
+
+		if result.NextToken == nil {
+			break
+		}
+		input.NextToken = result.NextToken
+	}
+
+	return profiles, nil
+}
+
+// DescribeFargateProfile gets details about a specific Fargate profile
+func (c *Client) DescribeFargateProfile(ctx context.Context, clusterName, profileName string) (*FargateProfile, error) {
+	input := &eks.DescribeFargateProfileInput{
+		ClusterName:        &clusterName,
+		FargateProfileName: &profileName,
+	}
+
+	result, err := c.EKS.DescribeFargateProfile(ctx, input)
+	if err != nil {
+		return nil, fmt.Errorf("failed to describe Fargate profile: %w", err)
+	}
+
+	profile := &FargateProfile{
+		Name:             getString(result.FargateProfile.FargateProfileName),
+		ClusterName:      clusterName,
+		Status:           string(result.FargateProfile.Status),
+		PodExecutionRole: getString(result.FargateProfile.PodExecutionRoleArn),
+	}
+
+	if result.FargateProfile.CreatedAt != nil {
+		profile.CreatedAt = result.FargateProfile.CreatedAt.Format("2006-01-02 15:04:05")
+	}
+
+	// Build selector summary
+	var selectors []string
+	if result.FargateProfile.Selectors != nil {
+		for _, sel := range result.FargateProfile.Selectors {
+			ns := "all"
+			if sel.Namespace != nil {
+				ns = *sel.Namespace
+			}
+			selectors = append(selectors, ns)
+		}
+	}
+	profile.Selectors = selectors
+
+	return profile, nil
+}
+
+// ListInsights lists cluster health insights for a cluster
+func (c *Client) ListInsights(ctx context.Context, clusterName string) ([]ClusterInsight, error) {
+	input := &eks.ListInsightsInput{
+		ClusterName: &clusterName,
+	}
+
+	var insights []ClusterInsight
+	for {
+		result, err := c.EKS.ListInsights(ctx, input)
+		if err != nil {
+			// If not available, return empty list (best-effort)
+			return nil, nil
+		}
+
+		for _, insight := range result.Insights {
+			if insight.Id != nil {
+				ins := ClusterInsight{
+					ID:       *insight.Id,
+					Name:     getString(insight.Name),
+					Category: string(insight.Category),
+				}
+				if insight.Description != nil {
+					ins.Description = *insight.Description
+				}
+				if insight.InsightStatus != nil {
+					ins.Status = string(insight.InsightStatus.Status)
+				}
+				if insight.LastRefreshTime != nil {
+					ins.LastRefreshTime = insight.LastRefreshTime.Format("2006-01-02 15:04:05")
+				}
+				if insight.LastTransitionTime != nil {
+					ins.LastTransitionTime = insight.LastTransitionTime.Format("2006-01-02 15:04:05")
+				}
+				insights = append(insights, ins)
+			}
+		}
+
+		if result.NextToken == nil {
+			break
+		}
+		input.NextToken = result.NextToken
+	}
+
+	return insights, nil
+}
+
+// ListPodIdentityAssociations lists Pod Identity associations for a cluster
+func (c *Client) ListPodIdentityAssociations(ctx context.Context, clusterName string) ([]PodIdentityAssociation, error) {
+	input := &eks.ListPodIdentityAssociationsInput{
+		ClusterName: &clusterName,
+	}
+
+	var associations []PodIdentityAssociation
+	for {
+		result, err := c.EKS.ListPodIdentityAssociations(ctx, input)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list Pod Identity associations: %w", err)
+		}
+
+		for _, assoc := range result.Associations {
+			association := PodIdentityAssociation{
+				ServiceAccountName: getString(assoc.ServiceAccount),
+				ServiceAccountNS:   getString(assoc.Namespace),
+				AssociationArn:     getString(assoc.AssociationArn),
+				AssociationId:      getString(assoc.AssociationId),
+			}
+			associations = append(associations, association)
+		}
+
+		if result.NextToken == nil {
+			break
+		}
+		input.NextToken = result.NextToken
+	}
+
+	return associations, nil
 }

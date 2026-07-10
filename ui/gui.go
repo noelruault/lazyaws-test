@@ -248,6 +248,9 @@ func (gui *Gui) Run() error {
 	go func() {
 		_ = gui.loadS3List()
 	}()
+	go func() {
+		_ = gui.loadEKSList()
+	}()
 
 	err = g.MainLoop()
 	if err == gocui.ErrQuit {
@@ -264,6 +267,7 @@ func (gui *Gui) setPanels() {
 		ECS:     gui.getECSPanel(),
 		EC2:     gui.getEC2Panel(),
 		S3:      gui.getS3Panel(),
+		EKS:     gui.getEKSPanel(),
 		Menu:    gui.getMenuPanel(),
 	}
 }
