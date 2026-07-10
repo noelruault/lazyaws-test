@@ -839,6 +839,34 @@ type ReplicationRule struct {
 	ReplicationType   string // ALL or filter-based
 }
 
+// LifecycleConfiguration represents S3 bucket lifecycle rules (summary only)
+type LifecycleConfiguration struct {
+	Rules []LifecycleRule
+}
+
+// LifecycleRule represents a single S3 lifecycle rule
+type LifecycleRule struct {
+	ID          string        // Rule identifier
+	Status      string        // Enabled or Disabled
+	Prefix      string        // Prefix filter (if any)
+	Filter      string        // Filter description (if complex filter used)
+	Transitions []Transition  // Transitions by storage class
+	Expiration  ExpirationAge // Expiration days or date
+}
+
+// Transition represents a storage class transition in a lifecycle rule
+type Transition struct {
+	StorageClass string // Storage class name (GLACIER, DEEP_ARCHIVE, etc)
+	Days         int    // Days until transition (0 if uses date)
+	Date         string // Effective date of transition (if date-based)
+}
+
+// ExpirationAge represents the expiration settings for a lifecycle rule
+type ExpirationAge struct {
+	Days int    // Days until expiration (0 if uses date)
+	Date string // Expiration date (if date-based)
+}
+
 type NotificationConfig struct {
 	LambdaFunctions []LambdaNotification
 	Topics          []SNSNotification
@@ -1009,6 +1037,75 @@ func (c *Client) GetBucketReplication(ctx context.Context, bucketName string) (*
 	}
 
 	return rep, nil
+}
+
+// GetBucketLifecycleConfiguration retrieves S3 bucket lifecycle rules (summary only).
+// Returns nil (not an error) when no lifecycle configuration is set.
+func (c *Client) GetBucketLifecycleConfiguration(ctx context.Context, bucketName string) (*LifecycleConfiguration, error) {
+	input := &s3.GetBucketLifecycleConfigurationInput{
+		Bucket: &bucketName,
+	}
+
+	result, err := c.S3.GetBucketLifecycleConfiguration(ctx, input)
+	if isAPIErrorCode(err, "NoSuchLifecycleConfiguration") {
+		// No lifecycle configuration is not an error
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get bucket lifecycle configuration: %w", err)
+	}
+
+	config := &LifecycleConfiguration{
+		Rules: make([]LifecycleRule, 0, len(result.Rules)),
+	}
+
+	for _, rule := range result.Rules {
+		lr := LifecycleRule{
+			ID:     getString(rule.ID),
+			Status: string(rule.Status),
+		}
+
+		// Extract prefix or filter description
+		if rule.Prefix != nil && *rule.Prefix != "" {
+			lr.Prefix = *rule.Prefix
+		} else if rule.Filter != nil {
+			// For complex filters, just note "complex filter" — full display deferred
+			lr.Filter = "(complex filter)"
+		}
+
+		// Extract transitions
+		for _, trans := range rule.Transitions {
+			tr := Transition{
+				StorageClass: string(trans.StorageClass),
+			}
+			if trans.Days != nil {
+				tr.Days = int(*trans.Days)
+			}
+			if trans.Date != nil {
+				tr.Date = trans.Date.Format("2006-01-02")
+			}
+			lr.Transitions = append(lr.Transitions, tr)
+		}
+
+		// Extract expiration
+		if rule.Expiration != nil {
+			if rule.Expiration.Days != nil {
+				lr.Expiration.Days = int(*rule.Expiration.Days)
+			}
+			if rule.Expiration.Date != nil {
+				lr.Expiration.Date = rule.Expiration.Date.Format("2006-01-02")
+			}
+		}
+
+		config.Rules = append(config.Rules, lr)
+	}
+
+	// Return nil if there are no lifecycle rules
+	if len(config.Rules) == 0 {
+		return nil, nil
+	}
+
+	return config, nil
 }
 
 func contains(s, substr string) bool {

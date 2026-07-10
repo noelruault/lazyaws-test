@@ -101,7 +101,7 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 			return
 		}
 
-		// Region, Block Public Access, Notifications, Encryption, Object Lock, Multipart Uploads, and Logging are best-effort:
+		// Region, Block Public Access, Notifications, Encryption, Object Lock, Multipart Uploads, Logging, and Lifecycle are best-effort:
 		// errors shouldn't blank out the versioning info we already have.
 		region, regionErr := gui.Client.GetBucketRegion(fetchCtx, name)
 		if regionErr != nil {
@@ -114,10 +114,11 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 		uploads, _ := gui.Client.ListMultipartUploads(fetchCtx, name)
 		logging, _ := gui.Client.GetBucketLogging(fetchCtx, name)
 		replication, _ := gui.Client.GetBucketReplication(fetchCtx, name)
+		lifecycle, _ := gui.Client.GetBucketLifecycleConfiguration(fetchCtx, name)
 		if gen != gui.Gen {
 			return
 		}
-		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, objectLock, uploads, logging, replication, "computing…"))
+		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, objectLock, uploads, logging, replication, lifecycle, "computing…"))
 
 		sizeCtx, sizeCancel := context.WithTimeout(ctx, 60*time.Second)
 		defer sizeCancel()
@@ -129,11 +130,11 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 		if sizeErr == nil {
 			sizeStr = fmt.Sprintf("%s (%d objects)", formatByteCount(float64(size)), count)
 		}
-		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, objectLock, uploads, logging, replication, sizeStr))
+		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, objectLock, uploads, logging, replication, lifecycle, sizeStr))
 	}})
 }
 
-func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock, notifications *aws.NotificationConfig, encryption *aws.BucketEncryption, objectLock *aws.ObjectLockConfiguration, uploads []aws.S3MultipartUpload, logging *aws.BucketLogging, replication *aws.BucketReplication, size string) string {
+func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock, notifications *aws.NotificationConfig, encryption *aws.BucketEncryption, objectLock *aws.ObjectLockConfiguration, uploads []aws.S3MultipartUpload, logging *aws.BucketLogging, replication *aws.BucketReplication, lifecycle *aws.LifecycleConfiguration, size string) string {
 	out := utils.FormatMap(0, map[string]string{
 		"Name":       name,
 		"Region":     region,
@@ -240,6 +241,38 @@ func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock,
 			out += fmt.Sprintf("    Destination: %s\n", rule.DestinationBucket)
 			out += fmt.Sprintf("    Region: %s\n", rule.DestinationRegion)
 			out += fmt.Sprintf("    Type: %s\n", rule.ReplicationType)
+		}
+	}
+
+	out += "\nLifecycle Rules:\n"
+	if lifecycle == nil || len(lifecycle.Rules) == 0 {
+		out += "not configured\n"
+	} else {
+		for _, rule := range lifecycle.Rules {
+			out += fmt.Sprintf("  [%s] Status: %s\n", rule.ID, rule.Status)
+			filter := rule.Prefix
+			if filter == "" && rule.Filter != "" {
+				filter = rule.Filter
+			}
+			if filter == "" {
+				filter = "(all objects)"
+			}
+			out += fmt.Sprintf("    Filter: %s\n", filter)
+			if len(rule.Transitions) > 0 {
+				out += "    Transitions:\n"
+				for _, trans := range rule.Transitions {
+					if trans.Days > 0 {
+						out += fmt.Sprintf("      → %s (after %d days)\n", trans.StorageClass, trans.Days)
+					} else if trans.Date != "" {
+						out += fmt.Sprintf("      → %s (on %s)\n", trans.StorageClass, trans.Date)
+					}
+				}
+			}
+			if rule.Expiration.Days > 0 {
+				out += fmt.Sprintf("    Expiration: %d days\n", rule.Expiration.Days)
+			} else if rule.Expiration.Date != "" {
+				out += fmt.Sprintf("    Expiration: %s\n", rule.Expiration.Date)
+			}
 		}
 	}
 
