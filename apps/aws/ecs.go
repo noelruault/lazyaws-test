@@ -154,6 +154,7 @@ type ECSLoadBalancer struct {
 	ContainerMapping string
 	Listener         string
 	TargetGroup      string
+	TargetGroupArn   string
 }
 
 // ECSClusterData aggregates multiple ECS sections for a cluster.
@@ -290,6 +291,7 @@ func (c *Client) ListECSServices(ctx context.Context, clusterName string) ([]ECS
 					ContainerMapping: fmt.Sprintf("%s:%d", getString(lb.ContainerName), getInt32Value(lb.ContainerPort)),
 					Listener:         "", // not available without elbv2 call
 					TargetGroup:      extractTargetGroup(lb),
+					TargetGroupArn:   getString(lb.TargetGroupArn),
 				})
 			}
 

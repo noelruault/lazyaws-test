@@ -16,7 +16,7 @@ func TestFormatECSClusterConfig(t *testing.T) {
 		},
 	}
 
-	out := formatECSClusterConfig(c, data)
+	out := formatECSClusterConfig(c, data, nil)
 
 	for _, want := range []string{"prod", "https://example/console", "web"} {
 		if !strings.Contains(out, want) {
@@ -29,10 +29,68 @@ func TestFormatECSClusterConfigNoServices(t *testing.T) {
 	c := &aws.ECSCluster{Name: "empty"}
 	data := &aws.ECSClusterData{}
 
-	out := formatECSClusterConfig(c, data)
+	out := formatECSClusterConfig(c, data, nil)
 
 	if !strings.Contains(out, "none") {
 		t.Errorf("formatECSClusterConfig() with no services should mention \"none\", got:\n%s", out)
+	}
+}
+
+func TestFormatECSClusterConfigWithInsights(t *testing.T) {
+	c := &aws.ECSCluster{Name: "prod"}
+	data := &aws.ECSClusterData{}
+	insights := &aws.ECSContainerInsights{CPUPercent: 42.5, MemPercent: 10}
+
+	out := formatECSClusterConfig(c, data, insights)
+
+	if !strings.Contains(out, "42.5%") {
+		t.Errorf("formatECSClusterConfig() missing CPU percent in:\n%s", out)
+	}
+	if !strings.Contains(out, "10.0%") {
+		t.Errorf("formatECSClusterConfig() missing memory percent in:\n%s", out)
+	}
+}
+
+func TestFormatECSClusterConfigNilInsights(t *testing.T) {
+	c := &aws.ECSCluster{Name: "prod"}
+	data := &aws.ECSClusterData{}
+
+	out := formatECSClusterConfig(c, data, nil)
+
+	if !strings.Contains(out, "n/a") {
+		t.Errorf("formatECSClusterConfig() with nil insights should show \"n/a\", got:\n%s", out)
+	}
+}
+
+func TestFormatECSServiceConfigWithTargetHealth(t *testing.T) {
+	s := &aws.ECSService{
+		Name: "web",
+		LoadBalancers: []aws.ECSLoadBalancer{
+			{Type: "Load Balancer", Name: "web-alb", TargetGroup: "web-tg", TargetGroupArn: "arn:aws:elasticloadbalancing:tg/web-tg"},
+		},
+	}
+	health := map[string][]aws.ECSTargetHealth{
+		"arn:aws:elasticloadbalancing:tg/web-tg": {
+			{TargetID: "10.0.0.1", Port: 80, State: "unhealthy", Reason: "Target.Timeout"},
+		},
+	}
+
+	out := formatECSServiceConfig(s, nil, health)
+
+	for _, want := range []string{"web-tg", "10.0.0.1", "Target.Timeout"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("formatECSServiceConfig() missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestFormatECSServiceConfigNoLoadBalancers(t *testing.T) {
+	s := &aws.ECSService{Name: "web"}
+
+	out := formatECSServiceConfig(s, nil, nil)
+
+	if !strings.Contains(out, "none") {
+		t.Errorf("formatECSServiceConfig() with no load balancers should mention \"none\", got:\n%s", out)
 	}
 }
 

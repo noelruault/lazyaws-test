@@ -154,11 +154,17 @@ func (gui *Gui) renderECSClusterConfig(row *ecsRow) tasks.TaskFunc {
 			gui.RenderStringMain("error loading cluster data: " + err.Error())
 			return
 		}
-		gui.RenderStringMain(formatECSClusterConfig(c, data))
+		// Best-effort: Container Insights may be disabled on the cluster, which
+		// isn't an error, just zero utilization.
+		insights, _ := gui.Client.GetECSContainerInsights(fetchCtx, c.Name, "")
+		if gen != gui.Gen {
+			return
+		}
+		gui.RenderStringMain(formatECSClusterConfig(c, data, insights))
 	}})
 }
 
-func formatECSClusterConfig(c *aws.ECSCluster, data *aws.ECSClusterData) string {
+func formatECSClusterConfig(c *aws.ECSCluster, data *aws.ECSClusterData, insights *aws.ECSContainerInsights) string {
 	out := utils.FormatMap(0, map[string]string{
 		"Name":                  c.Name,
 		"Status":                c.Status,
@@ -166,6 +172,8 @@ func formatECSClusterConfig(c *aws.ECSCluster, data *aws.ECSClusterData) string 
 		"Pending tasks":         strconv.Itoa(int(c.PendingTasksCount)),
 		"Active services":       strconv.Itoa(int(c.ActiveServicesCount)),
 		"Registered containers": strconv.Itoa(int(c.RegisteredContainerCount)),
+		"CPU utilization":       formatUtilizationPercent(insights, func(i *aws.ECSContainerInsights) float64 { return i.CPUPercent }),
+		"Memory utilization":    formatUtilizationPercent(insights, func(i *aws.ECSContainerInsights) float64 { return i.MemPercent }),
 		"Console":               c.ConsoleURL,
 	})
 
@@ -184,6 +192,19 @@ func formatECSClusterConfig(c *aws.ECSCluster, data *aws.ECSClusterData) string 
 		return out + err.Error()
 	}
 	return out + table + "\n"
+}
+
+// formatUtilizationPercent renders a Container Insights percentage, or "n/a"
+// when Insights fetch failed (nil) or reports 0 (disabled on the cluster, so
+// there's no reservation to compute a percentage against).
+func formatUtilizationPercent(insights *aws.ECSContainerInsights, get func(*aws.ECSContainerInsights) float64) string {
+	if insights == nil {
+		return "n/a"
+	}
+	if pct := get(insights); pct != 0 {
+		return fmt.Sprintf("%.1f%%", pct)
+	}
+	return "n/a"
 }
 
 // renderECSClusterTags fetches the same ECSClusterData as the Config tab
@@ -207,31 +228,69 @@ func (gui *Gui) renderECSClusterTags(row *ecsRow) tasks.TaskFunc {
 	}})
 }
 
-// renderECSServiceConfig is a pure format of fields ListECSServices already
-// fetched — no extra AWS call needed.
+// renderECSServiceConfig formats fields ListECSServices already fetched, plus
+// two extra AWS calls layered on top: Container Insights utilization (gen-checked,
+// best-effort) and per-target-group target health (distinct from ECS's own
+// RUNNING/PENDING task state — a target can be draining or failing health
+// checks while its task still shows RUNNING).
 func (gui *Gui) renderECSServiceConfig(row *ecsRow) tasks.TaskFunc {
-	return gui.NewSimpleRenderStringTask(func() string {
-		s := row.Service
-		out := utils.FormatMap(0, map[string]string{
-			"Name":            s.Name,
-			"Status":          s.Status,
-			"Task definition": s.TaskDefinition,
-			"Launch type":     s.LaunchType,
-			"Desired":         strconv.Itoa(int(s.DesiredCount)),
-			"Running":         strconv.Itoa(int(s.RunningCount)),
-			"Pending":         strconv.Itoa(int(s.PendingCount)),
-			"Console":         s.ConsoleURL,
-		})
+	s := row.Service
+	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
+		gen := gui.Gen
+		fetchCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
 
-		out += "\nLoad balancers:\n"
-		if len(s.LoadBalancers) == 0 {
-			return out + "none\n"
-		}
+		insights, _ := gui.Client.GetECSContainerInsights(fetchCtx, s.Cluster, s.Name)
+
+		health := make(map[string][]aws.ECSTargetHealth, len(s.LoadBalancers))
 		for _, lb := range s.LoadBalancers {
-			out += fmt.Sprintf("  %s %s (%s -> %s)\n", lb.Type, lb.Name, lb.ContainerMapping, lb.TargetGroup)
+			if lb.TargetGroupArn == "" {
+				continue
+			}
+			if h, err := gui.Client.DescribeTargetHealth(fetchCtx, lb.TargetGroupArn); err == nil {
+				health[lb.TargetGroupArn] = h
+			}
 		}
-		return out
+
+		if gen != gui.Gen {
+			return
+		}
+		gui.RenderStringMain(formatECSServiceConfig(s, insights, health))
+	}})
+}
+
+func formatECSServiceConfig(s *aws.ECSService, insights *aws.ECSContainerInsights, health map[string][]aws.ECSTargetHealth) string {
+	out := utils.FormatMap(0, map[string]string{
+		"Name":            s.Name,
+		"Status":          s.Status,
+		"Task definition": s.TaskDefinition,
+		"Launch type":     s.LaunchType,
+		"Desired":         strconv.Itoa(int(s.DesiredCount)),
+		"Running":         strconv.Itoa(int(s.RunningCount)),
+		"Pending":         strconv.Itoa(int(s.PendingCount)),
+		"CPU utilization": formatUtilizationPercent(insights, func(i *aws.ECSContainerInsights) float64 { return i.CPUPercent }),
+		"Mem utilization": formatUtilizationPercent(insights, func(i *aws.ECSContainerInsights) float64 { return i.MemPercent }),
+		"Console":         s.ConsoleURL,
 	})
+
+	out += "\nLoad balancers:\n"
+	if len(s.LoadBalancers) == 0 {
+		return out + "none\n"
+	}
+	for _, lb := range s.LoadBalancers {
+		out += fmt.Sprintf("  %s %s (%s -> %s)\n", lb.Type, lb.Name, lb.ContainerMapping, lb.TargetGroup)
+		for _, th := range health[lb.TargetGroupArn] {
+			out += fmt.Sprintf("    %s %s:%d%s\n", presentation.StatusCell(th.State, presentation.StatusStyleIcon), th.TargetID, th.Port, formatHealthReason(th.Reason))
+		}
+	}
+	return out
+}
+
+func formatHealthReason(reason string) string {
+	if reason == "" {
+		return ""
+	}
+	return " (" + reason + ")"
 }
 
 func (gui *Gui) renderECSServiceDeployments(row *ecsRow) tasks.TaskFunc {

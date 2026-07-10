@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	"github.com/aws/aws-sdk-go-v2/service/eks"
+	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
@@ -35,6 +36,7 @@ type Client struct {
 	SSM            *ssm.Client
 	CloudWatch     *cloudwatch.Client
 	CloudWatchLogs *cloudwatchlogs.Client
+	ELBv2          *elasticloadbalancingv2.Client
 	STS            *sts.Client
 	Region         string
 	AccountID      string
@@ -52,6 +54,7 @@ func newClientFromConfig(cfg aws.Config) *Client {
 		SSM:            ssm.NewFromConfig(cfg),
 		CloudWatch:     cloudwatch.NewFromConfig(cfg),
 		CloudWatchLogs: cloudwatchlogs.NewFromConfig(cfg),
+		ELBv2:          elasticloadbalancingv2.NewFromConfig(cfg),
 		STS:            sts.NewFromConfig(cfg),
 		Region:         cfg.Region,
 	}
