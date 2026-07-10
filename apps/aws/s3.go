@@ -698,6 +698,128 @@ func toLower(s string) string {
 	return string(result)
 }
 
+// NotificationConfig represents S3 event notification configurations (Lambda/SQS/SNS).
+type NotificationConfig struct {
+	LambdaFunctions []LambdaNotification
+	Topics          []SNSNotification
+	Queues          []SQSNotification
+}
+
+type LambdaNotification struct {
+	ID       string
+	Function string
+	Events   []string
+	Filter   string // filter key prefix and suffix, if any
+}
+
+type SNSNotification struct {
+	ID     string
+	Topic  string
+	Events []string
+	Filter string
+}
+
+type SQSNotification struct {
+	ID     string
+	Queue  string
+	Events []string
+	Filter string
+}
+
+// GetBucketNotificationConfiguration retrieves S3 event notification configurations.
+// Returns nil (not an error) when no notifications are configured.
+func (c *Client) GetBucketNotificationConfiguration(ctx context.Context, bucketName string) (*NotificationConfig, error) {
+	input := &s3.GetBucketNotificationConfigurationInput{
+		Bucket: &bucketName,
+	}
+
+	result, err := c.S3.GetBucketNotificationConfiguration(ctx, input)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get bucket notification configuration: %w", err)
+	}
+
+	cfg := &NotificationConfig{}
+
+	// Process Lambda function configurations
+	for _, lambda := range result.LambdaFunctionConfigurations {
+		events := make([]string, len(lambda.Events))
+		for i, e := range lambda.Events {
+			events[i] = string(e)
+		}
+		filter := ""
+		if lambda.Filter != nil && lambda.Filter.Key != nil {
+			if lambda.Filter.Key.FilterRules != nil && len(lambda.Filter.Key.FilterRules) > 0 {
+				for _, rule := range lambda.Filter.Key.FilterRules {
+					if rule.Name != "" && rule.Value != nil && *rule.Value != "" {
+						filter = fmt.Sprintf("%s=%s", rule.Name, *rule.Value)
+					}
+				}
+			}
+		}
+		cfg.LambdaFunctions = append(cfg.LambdaFunctions, LambdaNotification{
+			ID:       getString(lambda.Id),
+			Function: getString(lambda.LambdaFunctionArn),
+			Events:   events,
+			Filter:   filter,
+		})
+	}
+
+	// Process SNS topic configurations
+	for _, topic := range result.TopicConfigurations {
+		events := make([]string, len(topic.Events))
+		for i, e := range topic.Events {
+			events[i] = string(e)
+		}
+		filter := ""
+		if topic.Filter != nil && topic.Filter.Key != nil {
+			if topic.Filter.Key.FilterRules != nil && len(topic.Filter.Key.FilterRules) > 0 {
+				for _, rule := range topic.Filter.Key.FilterRules {
+					if rule.Name != "" && rule.Value != nil && *rule.Value != "" {
+						filter = fmt.Sprintf("%s=%s", rule.Name, *rule.Value)
+					}
+				}
+			}
+		}
+		cfg.Topics = append(cfg.Topics, SNSNotification{
+			ID:     getString(topic.Id),
+			Topic:  getString(topic.TopicArn),
+			Events: events,
+			Filter: filter,
+		})
+	}
+
+	// Process SQS queue configurations
+	for _, queue := range result.QueueConfigurations {
+		events := make([]string, len(queue.Events))
+		for i, e := range queue.Events {
+			events[i] = string(e)
+		}
+		filter := ""
+		if queue.Filter != nil && queue.Filter.Key != nil {
+			if queue.Filter.Key.FilterRules != nil && len(queue.Filter.Key.FilterRules) > 0 {
+				for _, rule := range queue.Filter.Key.FilterRules {
+					if rule.Name != "" && rule.Value != nil && *rule.Value != "" {
+						filter = fmt.Sprintf("%s=%s", rule.Name, *rule.Value)
+					}
+				}
+			}
+		}
+		cfg.Queues = append(cfg.Queues, SQSNotification{
+			ID:     getString(queue.Id),
+			Queue:  getString(queue.QueueArn),
+			Events: events,
+			Filter: filter,
+		})
+	}
+
+	// Return nil if there are no notifications configured
+	if len(cfg.LambdaFunctions) == 0 && len(cfg.Topics) == 0 && len(cfg.Queues) == 0 {
+		return nil, nil
+	}
+
+	return cfg, nil
+}
+
 func contains(s, substr string) bool {
 	return len(s) >= len(substr) && (s == substr || len(substr) == 0 || indexOfSubstring(s, substr) >= 0)
 }

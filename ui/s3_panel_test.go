@@ -8,18 +8,21 @@ import (
 )
 
 func TestFormatS3ConfigNilPublicAccessBlock(t *testing.T) {
-	out := formatS3Config("my-bucket", "Enabled", "eu-west-1", nil, "computing…")
+	out := formatS3Config("my-bucket", "Enabled", "eu-west-1", nil, nil, "computing…")
 	if !strings.Contains(out, "Block Public Access:\nnot configured") {
 		t.Errorf("formatS3Config with nil PAB should report not configured, got: %q", out)
 	}
 	if !strings.Contains(out, "Size") || !strings.Contains(out, "computing…") {
 		t.Errorf("formatS3Config should include the size placeholder, got: %q", out)
 	}
+	if !strings.Contains(out, "Event Notifications:\nnot configured") {
+		t.Errorf("formatS3Config with nil notifications should report not configured, got: %q", out)
+	}
 }
 
 func TestFormatS3ConfigWithPublicAccessBlock(t *testing.T) {
 	pab := &aws.PublicAccessBlock{BlockPublicAcls: true, IgnorePublicAcls: true, BlockPublicPolicy: false, RestrictPublicBuckets: false}
-	out := formatS3Config("my-bucket", "Disabled", "us-east-1", pab, "1.0 KiB (3 objects)")
+	out := formatS3Config("my-bucket", "Disabled", "us-east-1", pab, nil, "1.0 KiB (3 objects)")
 	if !strings.Contains(out, "Block public ACLs: true") {
 		t.Errorf("formatS3Config should surface BlockPublicAcls, got: %q", out)
 	}

@@ -80,10 +80,10 @@ func (gui *Gui) loadS3List() error {
 	})
 }
 
-// renderS3Config fetches versioning, region, and Block Public Access
-// immediately, then renders again once GetBucketSize (a full object listing,
-// slow on large buckets) completes — a "computing…" placeholder covers the
-// gap. Every stage is gen-checked so a profile switch drops stale results.
+// renderS3Config fetches versioning, region, Block Public Access, and event
+// notifications immediately, then renders again once GetBucketSize (a full
+// object listing, slow on large buckets) completes — a "computing…" placeholder
+// covers the gap. Every stage is gen-checked so a profile switch drops stale results.
 func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 	name := bucket.Name
 	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
@@ -100,17 +100,18 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 			return
 		}
 
-		// Region and Block Public Access are best-effort: an error here
-		// shouldn't blank out the versioning info we already have.
+		// Region, Block Public Access, and Notifications are best-effort:
+		// errors shouldn't blank out the versioning info we already have.
 		region, regionErr := gui.Client.GetBucketRegion(fetchCtx, name)
 		if regionErr != nil {
 			region = "unknown"
 		}
 		pab, _ := gui.Client.GetBucketPublicAccessBlock(fetchCtx, name)
+		notifications, _ := gui.Client.GetBucketNotificationConfiguration(fetchCtx, name)
 		if gen != gui.Gen {
 			return
 		}
-		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, "computing…"))
+		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, "computing…"))
 
 		sizeCtx, sizeCancel := context.WithTimeout(ctx, 60*time.Second)
 		defer sizeCancel()
@@ -122,11 +123,11 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 		if sizeErr == nil {
 			sizeStr = fmt.Sprintf("%s (%d objects)", formatByteCount(float64(size)), count)
 		}
-		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, sizeStr))
+		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, sizeStr))
 	}})
 }
 
-func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock, size string) string {
+func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock, notifications *aws.NotificationConfig, size string) string {
 	out := utils.FormatMap(0, map[string]string{
 		"Name":       name,
 		"Region":     region,
@@ -140,6 +141,42 @@ func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock,
 	} else {
 		out += fmt.Sprintf("  Block public ACLs: %v\n  Ignore public ACLs: %v\n  Block public policy: %v\n  Restrict public buckets: %v\n",
 			pab.BlockPublicAcls, pab.IgnorePublicAcls, pab.BlockPublicPolicy, pab.RestrictPublicBuckets)
+	}
+
+	out += "\nEvent Notifications:\n"
+	if notifications == nil || (len(notifications.LambdaFunctions) == 0 && len(notifications.Topics) == 0 && len(notifications.Queues) == 0) {
+		out += "not configured\n"
+	} else {
+		if len(notifications.LambdaFunctions) > 0 {
+			out += "  Lambda Functions:\n"
+			for _, fn := range notifications.LambdaFunctions {
+				out += fmt.Sprintf("    [%s] %s\n", fn.ID, fn.Function)
+				out += fmt.Sprintf("      Events: %v\n", fn.Events)
+				if fn.Filter != "" {
+					out += fmt.Sprintf("      Filter: %s\n", fn.Filter)
+				}
+			}
+		}
+		if len(notifications.Topics) > 0 {
+			out += "  SNS Topics:\n"
+			for _, topic := range notifications.Topics {
+				out += fmt.Sprintf("    [%s] %s\n", topic.ID, topic.Topic)
+				out += fmt.Sprintf("      Events: %v\n", topic.Events)
+				if topic.Filter != "" {
+					out += fmt.Sprintf("      Filter: %s\n", topic.Filter)
+				}
+			}
+		}
+		if len(notifications.Queues) > 0 {
+			out += "  SQS Queues:\n"
+			for _, queue := range notifications.Queues {
+				out += fmt.Sprintf("    [%s] %s\n", queue.ID, queue.Queue)
+				out += fmt.Sprintf("      Events: %v\n", queue.Events)
+				if queue.Filter != "" {
+					out += fmt.Sprintf("      Filter: %s\n", queue.Filter)
+				}
+			}
+		}
 	}
 
 	return out
