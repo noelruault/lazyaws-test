@@ -41,3 +41,7 @@ lazyaws is a terminal UI for browsing AWS resources, in the spirit of lazygit an
 - EKS: clusters with status and node count.
 - S3: buckets with creation date.
 - Secrets Manager: secrets list, plus a detail pane with metadata, rotation, replication and versions; the value stays masked until revealed with `v`.
+
+## Credits
+
+UI design and architecture ported from [lazydocker](https://github.com/jesseduffield/lazydocker) by Jesse Duffield, MIT licensed.
