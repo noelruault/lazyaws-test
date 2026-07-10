@@ -173,6 +173,7 @@ func (gui *Gui) GetInitialKeybindings() []*Binding {
 		&Binding{ViewName: "profile", Key: gocui.KeyEnter, Handler: gui.handleProfileSwitch, Description: "switch profile"},
 		&Binding{ViewName: "ecs", Key: gocui.KeyEnter, Handler: gui.handleECSDrillDown, Description: "drill down"},
 		&Binding{ViewName: "ecs", Key: gocui.KeyEsc, Handler: gui.handleECSEscape, Description: "drill up"},
+		&Binding{ViewName: "ecs", Key: 'e', Handler: gui.handleECSExec, Description: "exec into container"},
 		&Binding{ViewName: "ec2", Key: 'm', Handler: gui.handleEC2ActionsMenu, Description: "actions menu"},
 		&Binding{ViewName: "ec2", Key: 'c', Handler: gui.handleEC2Connect, Description: "connect via SSM"},
 	)
