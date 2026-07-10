@@ -33,6 +33,34 @@ func TestParseSecretsRecoveryWindow(t *testing.T) {
 	}
 }
 
+func TestParseSecretsRotationDays(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		want    int32
+		wantErr bool
+	}{
+		{name: "minimum", input: "1", want: 1},
+		{name: "maximum", input: "1000", want: 1000},
+		{name: "too low", input: "0", wantErr: true},
+		{name: "too high", input: "1001", wantErr: true},
+		{name: "blank", input: "", wantErr: true},
+		{name: "not a number", input: "often", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseSecretsRotationDays(tt.input)
+			if tt.wantErr != (err != nil) {
+				t.Fatalf("parseSecretsRotationDays(%q) error = %v, wantErr %v", tt.input, err, tt.wantErr)
+			}
+			if !tt.wantErr && got != tt.want {
+				t.Errorf("parseSecretsRotationDays(%q) = %d, want %d", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestParseSecretsRegionList(t *testing.T) {
 	tests := []struct {
 		name    string

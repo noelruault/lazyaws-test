@@ -33,6 +33,7 @@ func (gui *Gui) handleSecretsActionsMenu(g *gocui.Gui, v *gocui.View) error {
 	} else {
 		items = append(items,
 			&types.MenuItem{Label: "Rotate secret immediately", OnPress: func() error { return gui.handleSecretsRotate(secret) }},
+			&types.MenuItem{Label: "Edit rotation schedule", OnPress: func() error { return gui.handleSecretsEditRotation(secret) }},
 			&types.MenuItem{Label: "Delete secret", OnPress: func() error { return gui.handleSecretsDelete(secret) }},
 			&types.MenuItem{Label: "Add replica region(s)", OnPress: func() error { return gui.handleSecretsAddReplicaRegions(secret) }},
 		)
@@ -135,6 +136,46 @@ func (gui *Gui) handleSecretsRemoveReplicaRegions(secret *aws.SecretSummary) err
 			})
 		}, nil)
 	})
+}
+
+// handleSecretsEditRotation prompts for a rotation Lambda ARN then an
+// interval in days, confirms, then calls ConfigureSecretRotation
+// (RotateImmediately: false — schedules future rotations, doesn't trigger
+// one now; that's handleSecretsRotate's job).
+func (gui *Gui) handleSecretsEditRotation(secret *aws.SecretSummary) error {
+	return gui.createPromptPanel(fmt.Sprintf("Rotation Lambda ARN for %s", secret.Name), func(g *gocui.Gui, v *gocui.View) error {
+		lambdaARN := gui.trimmedContent(v)
+		if lambdaARN == "" {
+			return gui.createErrorPanel("Lambda ARN is required")
+		}
+		return gui.createPromptPanel(fmt.Sprintf("Rotate every N days (1-1000) for %s", secret.Name), func(g *gocui.Gui, v *gocui.View) error {
+			days, err := parseSecretsRotationDays(gui.trimmedContent(v))
+			if err != nil {
+				return gui.createErrorPanel(err.Error())
+			}
+			prompt := fmt.Sprintf("Set %s to rotate automatically every %d days using %s?", secret.Name, days, lambdaARN)
+			return gui.createConfirmationPanel("Edit rotation schedule", prompt, func(g *gocui.Gui, v *gocui.View) error {
+				return gui.WithWaitingStatus("configuring rotation schedule", func() error {
+					ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+					defer cancel()
+					return gui.Client.ConfigureSecretRotation(ctx, secret.Name, lambdaARN, days)
+				})
+			}, nil)
+		})
+	})
+}
+
+// parseSecretsRotationDays validates the AWS-enforced 1-1000 day range for
+// RotationRules.AutomaticallyAfterDays.
+func parseSecretsRotationDays(input string) (int32, error) {
+	days, err := strconv.ParseInt(input, 10, 32)
+	if err != nil {
+		return 0, fmt.Errorf("invalid number of days: %q", input)
+	}
+	if days < 1 || days > 1000 {
+		return 0, fmt.Errorf("rotation interval must be 1-1000 days, got %d", days)
+	}
+	return int32(days), nil
 }
 
 // parseSecretsRegionList splits a comma-separated region list, trimming

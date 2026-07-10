@@ -257,6 +257,28 @@ func (c *Client) RemoveSecretReplicaRegions(ctx context.Context, name string, re
 	return err
 }
 
+// ConfigureSecretRotation sets (or updates) the automatic rotation schedule
+// for a secret without triggering an immediate rotation (RotateImmediately:
+// false) — distinct from RotateSecret, which always rotates now.
+func (c *Client) ConfigureSecretRotation(ctx context.Context, name, lambdaARN string, days int32) error {
+	if c.Secrets == nil {
+		return fmt.Errorf("Secrets Manager client not initialized")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+
+	_, err := c.Secrets.RotateSecret(ctx, &secretsmanager.RotateSecretInput{
+		SecretId:          aws.String(name),
+		RotateImmediately: aws.Bool(false),
+		RotationLambdaARN: aws.String(lambdaARN),
+		RotationRules:     &secretsmanagertypes.RotationRulesType{AutomaticallyAfterDays: aws.Int64(int64(days))},
+	})
+	return err
+}
+
 // GetSecretValueString fetches the plaintext secret value, deferred to the
 // moment the user reveals it. Returns the raw string and, when the value is
 // JSON, a pretty-printed rendering.

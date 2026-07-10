@@ -30,4 +30,7 @@ func TestSecretsMutationsGuardNilClient(t *testing.T) {
 	if err := c.RemoveSecretReplicaRegions(ctx, "db-password", []string{"us-west-2"}); err == nil {
 		t.Error("RemoveSecretReplicaRegions() with nil Secrets client should error")
 	}
+	if err := c.ConfigureSecretRotation(ctx, "db-password", "arn:aws:lambda:us-west-2:123456789012:function:rotate", 30); err == nil {
+		t.Error("ConfigureSecretRotation() with nil Secrets client should error")
+	}
 }
