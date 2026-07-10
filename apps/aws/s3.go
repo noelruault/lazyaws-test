@@ -1071,3 +1071,73 @@ func (c *Client) SuspendBucketVersioning(ctx context.Context, bucketName string)
 
 	return nil
 }
+
+// S3MultipartUpload represents an in-progress S3 multipart upload
+type S3MultipartUpload struct {
+	Key          string
+	UploadID     string
+	Initiated    string
+	StorageClass string
+}
+
+// ListMultipartUploads lists all in-progress multipart uploads in a bucket.
+// Returns nil, nil when bucket has no in-progress uploads (not an error).
+func (c *Client) ListMultipartUploads(ctx context.Context, bucketName string) ([]S3MultipartUpload, error) {
+	if bucketName == "" {
+		return nil, nil
+	}
+
+	input := &s3.ListMultipartUploadsInput{
+		Bucket: &bucketName,
+	}
+
+	result, err := c.S3.ListMultipartUploads(ctx, input)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list multipart uploads: %w", err)
+	}
+
+	var uploads []S3MultipartUpload
+	for _, upload := range result.Uploads {
+		u := S3MultipartUpload{
+			Key:      getString(upload.Key),
+			UploadID: getString(upload.UploadId),
+		}
+		if upload.Initiated != nil {
+			u.Initiated = upload.Initiated.Format("2006-01-02 15:04:05")
+		}
+		u.StorageClass = string(upload.StorageClass)
+		uploads = append(uploads, u)
+	}
+
+	// Sort by initiation time, newest first
+	// (Uploads from the API are not guaranteed order, so we sort for consistency)
+	for i := 0; i < len(uploads)-1; i++ {
+		for j := i + 1; j < len(uploads); j++ {
+			if uploads[j].Initiated > uploads[i].Initiated {
+				uploads[i], uploads[j] = uploads[j], uploads[i]
+			}
+		}
+	}
+
+	return uploads, nil
+}
+
+// AbortMultipartUpload aborts an in-progress multipart upload.
+func (c *Client) AbortMultipartUpload(ctx context.Context, bucketName, key, uploadID string) error {
+	if bucketName == "" || key == "" || uploadID == "" {
+		return nil
+	}
+
+	input := &s3.AbortMultipartUploadInput{
+		Bucket:   &bucketName,
+		Key:      &key,
+		UploadId: &uploadID,
+	}
+
+	_, err := c.S3.AbortMultipartUpload(ctx, input)
+	if err != nil {
+		return fmt.Errorf("failed to abort multipart upload: %w", err)
+	}
+
+	return nil
+}

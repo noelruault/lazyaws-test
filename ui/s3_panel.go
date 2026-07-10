@@ -100,7 +100,7 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 			return
 		}
 
-		// Region, Block Public Access, and Notifications are best-effort:
+		// Region, Block Public Access, Notifications, and Multipart Uploads are best-effort:
 		// errors shouldn't blank out the versioning info we already have.
 		region, regionErr := gui.Client.GetBucketRegion(fetchCtx, name)
 		if regionErr != nil {
@@ -108,10 +108,11 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 		}
 		pab, _ := gui.Client.GetBucketPublicAccessBlock(fetchCtx, name)
 		notifications, _ := gui.Client.GetBucketNotificationConfiguration(fetchCtx, name)
+		uploads, _ := gui.Client.ListMultipartUploads(fetchCtx, name)
 		if gen != gui.Gen {
 			return
 		}
-		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, "computing…"))
+		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, uploads, "computing…"))
 
 		sizeCtx, sizeCancel := context.WithTimeout(ctx, 60*time.Second)
 		defer sizeCancel()
@@ -123,11 +124,11 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 		if sizeErr == nil {
 			sizeStr = fmt.Sprintf("%s (%d objects)", formatByteCount(float64(size)), count)
 		}
-		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, sizeStr))
+		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, uploads, sizeStr))
 	}})
 }
 
-func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock, notifications *aws.NotificationConfig, size string) string {
+func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock, notifications *aws.NotificationConfig, uploads []aws.S3MultipartUpload, size string) string {
 	out := utils.FormatMap(0, map[string]string{
 		"Name":       name,
 		"Region":     region,
@@ -176,6 +177,17 @@ func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock,
 					out += fmt.Sprintf("      Filter: %s\n", queue.Filter)
 				}
 			}
+		}
+	}
+
+	out += "\nMultipart Uploads:\n"
+	if len(uploads) == 0 {
+		out += "none\n"
+	} else {
+		for _, u := range uploads {
+			out += fmt.Sprintf("  %s (ID: %s)\n", u.Key, u.UploadID)
+			out += fmt.Sprintf("    Initiated: %s\n", u.Initiated)
+			out += fmt.Sprintf("    Storage Class: %s\n", u.StorageClass)
 		}
 	}
 

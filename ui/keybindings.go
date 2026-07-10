@@ -178,6 +178,7 @@ func (gui *Gui) GetInitialKeybindings() []*Binding {
 		&Binding{ViewName: "ecs", Key: 'e', Handler: gui.handleECSExec, Description: "exec into container"},
 		&Binding{ViewName: "ec2", Key: 'm', Handler: gui.handleEC2ActionsMenu, Description: "actions menu"},
 		&Binding{ViewName: "ec2", Key: 'c', Handler: gui.handleEC2Connect, Description: "connect via SSM"},
+		&Binding{ViewName: "s3", Key: 'm', Handler: gui.handleS3ActionsMenu, Description: "actions menu"},
 	)
 
 	for _, panel := range gui.allSidePanels() {

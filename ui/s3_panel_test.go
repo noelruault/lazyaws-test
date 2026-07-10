@@ -8,7 +8,7 @@ import (
 )
 
 func TestFormatS3ConfigNilPublicAccessBlock(t *testing.T) {
-	out := formatS3Config("my-bucket", "Enabled", "eu-west-1", nil, nil, "computing…")
+	out := formatS3Config("my-bucket", "Enabled", "eu-west-1", nil, nil, nil, "computing…")
 	if !strings.Contains(out, "Block Public Access:\nnot configured") {
 		t.Errorf("formatS3Config with nil PAB should report not configured, got: %q", out)
 	}
@@ -22,7 +22,7 @@ func TestFormatS3ConfigNilPublicAccessBlock(t *testing.T) {
 
 func TestFormatS3ConfigWithPublicAccessBlock(t *testing.T) {
 	pab := &aws.PublicAccessBlock{BlockPublicAcls: true, IgnorePublicAcls: true, BlockPublicPolicy: false, RestrictPublicBuckets: false}
-	out := formatS3Config("my-bucket", "Disabled", "us-east-1", pab, nil, "1.0 KiB (3 objects)")
+	out := formatS3Config("my-bucket", "Disabled", "us-east-1", pab, nil, nil, "1.0 KiB (3 objects)")
 	if !strings.Contains(out, "Block public ACLs: true") {
 		t.Errorf("formatS3Config should surface BlockPublicAcls, got: %q", out)
 	}
@@ -47,5 +47,28 @@ func TestFormatS3PolicyPrettyPrints(t *testing.T) {
 func TestFormatS3PolicyInvalidJSONFallsBack(t *testing.T) {
 	if got := formatS3Policy("not json"); got != "not json\n" {
 		t.Errorf("formatS3Policy should fall back to raw text on invalid JSON, got: %q", got)
+	}
+}
+
+func TestFormatS3ConfigMultipartUploads(t *testing.T) {
+	uploads := []aws.S3MultipartUpload{
+		{Key: "file.zip", UploadID: "abc123", Initiated: "2026-01-15 10:30:00", StorageClass: "STANDARD"},
+	}
+	out := formatS3Config("my-bucket", "Enabled", "us-east-1", nil, nil, uploads, "1 KiB (1 objects)")
+	if !strings.Contains(out, "Multipart Uploads:") {
+		t.Errorf("formatS3Config should include Multipart Uploads section, got: %q", out)
+	}
+	if !strings.Contains(out, "file.zip") {
+		t.Errorf("formatS3Config should display the upload key, got: %q", out)
+	}
+	if !strings.Contains(out, "abc123") {
+		t.Errorf("formatS3Config should display the upload ID, got: %q", out)
+	}
+}
+
+func TestFormatS3ConfigNoMultipartUploads(t *testing.T) {
+	out := formatS3Config("my-bucket", "Enabled", "us-east-1", nil, nil, nil, "1 KiB (1 objects)")
+	if !strings.Contains(out, "Multipart Uploads:\nnone") {
+		t.Errorf("formatS3Config with no uploads should report none, got: %q", out)
 	}
 }
