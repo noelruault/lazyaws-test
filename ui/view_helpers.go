@@ -354,10 +354,11 @@ func (gui *Gui) currentListPanel() (panels.ISideListPanel, bool) {
 	return nil, false
 }
 
-// allSidePanels lists the side panels, top to bottom. Grow-as-landed: ECS joins at s3-ecs-panel-drill.
+// allSidePanels lists the side panels, top to bottom.
 func (gui *Gui) allSidePanels() []panels.ISideListPanel {
 	return []panels.ISideListPanel{
 		gui.Panels.Profile,
+		gui.Panels.ECS,
 		gui.Panels.EC2,
 		gui.Panels.S3,
 		gui.Panels.EKS,

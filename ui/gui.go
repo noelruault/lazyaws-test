@@ -50,12 +50,15 @@ type Gui struct {
 
 	// Profiles is the list of AWS profiles offered by the profile panel.
 	Profiles []string
+
+	// ecsDrill is the ECS panel's drill position (clusters -> services -> tasks).
+	ecsDrill ecsDrillState
 }
 
 // Panels holds one SideListPanel per side view, plus the menu popup.
-// ECS (needs *ecsRow, s3-ecs-panel-drill) is appended when its ticket lands.
 type Panels struct {
 	Profile *panels.SideListPanel[string]
+	ECS     *panels.SideListPanel[*ecsRow]
 	EC2     *panels.SideListPanel[*aws.Instance]
 	S3      *panels.SideListPanel[*aws.Bucket]
 	EKS     *panels.SideListPanel[*aws.EKSCluster]
@@ -225,12 +228,15 @@ func (gui *Gui) Run() error {
 		}
 	}
 
-	// Initial population of the panels that exist today (just the profile
-	// list — a local ~/.aws/config read, no AWS call). s6-refresh-strategy
+	// Initial population of the panels that exist today (profile — a local
+	// ~/.aws/config read, no AWS call — and ECS clusters). s6-refresh-strategy
 	// adds the full gen-checked multi-panel refresh() plus R/r manual-refresh
 	// keys; this is the narrower startup-only piece Run() owns until then.
 	go func() {
 		_ = gui.refreshProfile()
+	}()
+	go func() {
+		_ = gui.loadECSList()
 	}()
 
 	err = g.MainLoop()
@@ -241,10 +247,11 @@ func (gui *Gui) Run() error {
 }
 
 // setPanels wires up gui.Panels from the panel constructors that exist today.
-// Grows as later panels (ECS at s3, EC2/S3/EKS/ECR/Secrets at s4-s5) land.
+// Grows as later panels (EC2/S3/EKS/ECR/Secrets at s4-s5) land.
 func (gui *Gui) setPanels() {
 	gui.Panels = Panels{
 		Profile: gui.getProfilePanel(),
+		ECS:     gui.getECSPanel(),
 		Menu:    gui.getMenuPanel(),
 	}
 }

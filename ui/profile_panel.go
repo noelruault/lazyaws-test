@@ -117,10 +117,13 @@ func (gui *Gui) switchProfile(profile string) error {
 // switch (contract §2.9: "reset ALL panel state"). The profile panel itself is
 // untouched — refreshProfile() re-renders it to reflect the new current profile.
 // ponytail: EC2/S3/EKS/ECR/Secrets are nil until their tickets (s4/s5) construct
-// them, so each check is a no-op today; ECS drill-to-level-0 and secret-reveal
-// clearing land with those panels.
+// them, so each check is a no-op today; secret-reveal clearing lands with that panel.
 func (gui *Gui) resetDependentPanelState() {
 	gui.State.Panels.Main.ObjectKey = ""
+
+	gui.ecsDrill = ecsDrillState{}
+	gui.Views.ECS.Title = "ECS"
+	gui.Panels.ECS.SetItems(nil)
 
 	if gui.Panels.EC2 != nil {
 		gui.Panels.EC2.SetItems(nil)

@@ -125,9 +125,9 @@ func (gui *Gui) GetInitialKeybindings() []*Binding {
 
 	// panel-jump digits match the [N] TitlePrefix baked into views.go's
 	// createAllViews (1=Profile, 2=ECS, 3=EC2, 4=S3, 5=EKS, 6=ECR, 7=Secrets).
-	// '2' (ECS) is reserved but unbound until s3-ecs-panel-drill adds gui.Panels.ECS.
 	bindings = append(bindings,
 		&Binding{Key: '1', Handler: gui.handleGoTo(gui.Views.Profile), Description: "focus profile panel"},
+		&Binding{Key: '2', Handler: gui.handleGoTo(gui.Views.ECS), Description: "focus ecs panel"},
 		&Binding{Key: '3', Handler: gui.handleGoTo(gui.Views.EC2), Description: "focus ec2 panel"},
 		&Binding{Key: '4', Handler: gui.handleGoTo(gui.Views.S3), Description: "focus s3 panel"},
 		&Binding{Key: '5', Handler: gui.handleGoTo(gui.Views.EKS), Description: "focus eks panel"},
@@ -166,10 +166,13 @@ func (gui *Gui) GetInitialKeybindings() []*Binding {
 	setUpDownClickBindings("main", gui.scrollUpMain, gui.scrollDownMain, gui.handleMainClick)
 
 	// profile-panel enter is overridden to switch profile instead of focusing the
-	// main panel; registered ahead of the generic side-panel loop below so it
-	// matches first (execKeybindings returns on the first view-matching binding).
+	// main panel; ecs-panel enter/esc drill instead of focusing main/escaping.
+	// Registered ahead of the generic side-panel loop below so they match first
+	// (execKeybindings returns on the first view-matching binding).
 	bindings = append(bindings,
 		&Binding{ViewName: "profile", Key: gocui.KeyEnter, Handler: gui.handleProfileSwitch, Description: "switch profile"},
+		&Binding{ViewName: "ecs", Key: gocui.KeyEnter, Handler: gui.handleECSDrillDown, Description: "drill down"},
+		&Binding{ViewName: "ecs", Key: gocui.KeyEsc, Handler: gui.handleECSEscape, Description: "drill up"},
 	)
 
 	for _, panel := range gui.allSidePanels() {
