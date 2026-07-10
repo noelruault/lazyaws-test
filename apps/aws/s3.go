@@ -51,14 +51,21 @@ type S3ListResult struct {
 
 // S3ObjectDetails contains detailed information about an S3 object
 type S3ObjectDetails struct {
-	Key          string
-	Size         int64
-	LastModified string
-	StorageClass string
-	ContentType  string
-	ETag         string
-	Metadata     map[string]string
-	Tags         map[string]string
+	Key                  string
+	Size                 int64
+	LastModified         string
+	StorageClass         string
+	ContentType          string
+	ETag                 string
+	Metadata             map[string]string
+	Tags                 map[string]string
+	ServerSideEncryption string // e.g. "AES256" or "aws:kms"
+}
+
+// BucketEncryption represents the default encryption configuration for a bucket
+type BucketEncryption struct {
+	Algorithm string // "AES256" or "aws:kms"
+	KMSKeyID  string // KMS key ID (empty if using AES256)
 }
 
 // ProgressCallback is a function that receives progress updates
@@ -406,6 +413,10 @@ func (c *Client) GetObjectDetails(ctx context.Context, bucketName, key string) (
 		details.ETag = *headResult.ETag
 	}
 
+	if headResult.ServerSideEncryption != "" {
+		details.ServerSideEncryption = string(headResult.ServerSideEncryption)
+	}
+
 	// Get object tags
 	tagInput := &s3.GetObjectTaggingInput{
 		Bucket: &bucketName,
@@ -593,6 +604,37 @@ func (c *Client) GetBucketVersioning(ctx context.Context, bucketName string) (st
 	}
 
 	return string(result.Status), nil
+}
+
+// GetBucketEncryption retrieves the default encryption configuration for a bucket
+func (c *Client) GetBucketEncryption(ctx context.Context, bucketName string) (*BucketEncryption, error) {
+	input := &s3.GetBucketEncryptionInput{
+		Bucket: &bucketName,
+	}
+
+	result, err := c.S3.GetBucketEncryption(ctx, input)
+	if err != nil {
+		if isAPIErrorCode(err, "ServerSideEncryptionConfigurationNotFoundError") {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get bucket encryption: %w", err)
+	}
+
+	if result.ServerSideEncryptionConfiguration == nil || len(result.ServerSideEncryptionConfiguration.Rules) == 0 {
+		return nil, nil
+	}
+
+	// Use the first rule's encryption
+	rule := result.ServerSideEncryptionConfiguration.Rules[0]
+	if rule.ApplyServerSideEncryptionByDefault == nil {
+		return nil, nil
+	}
+
+	enc := rule.ApplyServerSideEncryptionByDefault
+	return &BucketEncryption{
+		Algorithm: string(enc.SSEAlgorithm),
+		KMSKeyID:  getString(enc.KMSMasterKeyID),
+	}, nil
 }
 
 // GeneratePresignedURL generates a presigned URL for an S3 object

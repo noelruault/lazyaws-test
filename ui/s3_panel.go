@@ -100,7 +100,7 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 			return
 		}
 
-		// Region, Block Public Access, Notifications, and Multipart Uploads are best-effort:
+		// Region, Block Public Access, Notifications, Encryption, and Multipart Uploads are best-effort:
 		// errors shouldn't blank out the versioning info we already have.
 		region, regionErr := gui.Client.GetBucketRegion(fetchCtx, name)
 		if regionErr != nil {
@@ -108,11 +108,12 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 		}
 		pab, _ := gui.Client.GetBucketPublicAccessBlock(fetchCtx, name)
 		notifications, _ := gui.Client.GetBucketNotificationConfiguration(fetchCtx, name)
+		encryption, _ := gui.Client.GetBucketEncryption(fetchCtx, name)
 		uploads, _ := gui.Client.ListMultipartUploads(fetchCtx, name)
 		if gen != gui.Gen {
 			return
 		}
-		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, uploads, "computing…"))
+		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, uploads, "computing…"))
 
 		sizeCtx, sizeCancel := context.WithTimeout(ctx, 60*time.Second)
 		defer sizeCancel()
@@ -124,11 +125,11 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 		if sizeErr == nil {
 			sizeStr = fmt.Sprintf("%s (%d objects)", formatByteCount(float64(size)), count)
 		}
-		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, uploads, sizeStr))
+		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, uploads, sizeStr))
 	}})
 }
 
-func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock, notifications *aws.NotificationConfig, uploads []aws.S3MultipartUpload, size string) string {
+func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock, notifications *aws.NotificationConfig, encryption *aws.BucketEncryption, uploads []aws.S3MultipartUpload, size string) string {
 	out := utils.FormatMap(0, map[string]string{
 		"Name":       name,
 		"Region":     region,
@@ -142,6 +143,16 @@ func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock,
 	} else {
 		out += fmt.Sprintf("  Block public ACLs: %v\n  Ignore public ACLs: %v\n  Block public policy: %v\n  Restrict public buckets: %v\n",
 			pab.BlockPublicAcls, pab.IgnorePublicAcls, pab.BlockPublicPolicy, pab.RestrictPublicBuckets)
+	}
+
+	out += "\nServer-Side Encryption:\n"
+	if encryption == nil {
+		out += "not configured (default AWS managed)\n"
+	} else {
+		out += fmt.Sprintf("  Algorithm: %s\n", encryption.Algorithm)
+		if encryption.KMSKeyID != "" {
+			out += fmt.Sprintf("  KMS Key: %s\n", encryption.KMSKeyID)
+		}
 	}
 
 	out += "\nEvent Notifications:\n"
