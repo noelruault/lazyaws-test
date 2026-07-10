@@ -169,3 +169,82 @@ func (gui *Gui) goEvery(interval time.Duration, function func() error) {
 		}
 	}()
 }
+
+// Run sets up the gocui backend (color scheme, error-panel drain, layout
+// managers, views, keybindings), focuses the initial view, and blocks on the
+// gocui main loop until quit.
+func (gui *Gui) Run() error {
+	defer gui.taskManager.Close()
+
+	g, err := gocui.NewGui(gocui.NewGuiOpts{
+		OutputMode:       gocui.OutputTrue,
+		RuneReplacements: map[rune]string{},
+	})
+	if err != nil {
+		return err
+	}
+	defer g.Close()
+
+	// ponytail: mouse hardcoded on until s6-user-config adds Gui.IgnoreMouseEvents.
+	g.Mouse = true
+
+	gui.g = g
+
+	if err := gui.SetColorScheme(); err != nil {
+		return err
+	}
+
+	go func() {
+		for err := range gui.ErrorChan {
+			if err == nil {
+				continue
+			}
+			_ = gui.createErrorPanel(err.Error())
+		}
+	}()
+
+	g.SetManager(gocui.ManagerFunc(gui.layout), gocui.ManagerFunc(gui.getFocusLayout()))
+
+	if err := gui.createAllViews(); err != nil {
+		return err
+	}
+
+	gui.setPanels()
+
+	if err := gui.keybindings(g); err != nil {
+		return err
+	}
+
+	if gui.g.CurrentView() == nil {
+		view, err := gui.g.View(gui.initiallyFocusedViewName())
+		if err != nil {
+			return err
+		}
+		if err := gui.switchFocus(view); err != nil {
+			return err
+		}
+	}
+
+	// Initial population of the panels that exist today (just the profile
+	// list — a local ~/.aws/config read, no AWS call). s6-refresh-strategy
+	// adds the full gen-checked multi-panel refresh() plus R/r manual-refresh
+	// keys; this is the narrower startup-only piece Run() owns until then.
+	go func() {
+		_ = gui.refreshProfile()
+	}()
+
+	err = g.MainLoop()
+	if err == gocui.ErrQuit {
+		return nil
+	}
+	return err
+}
+
+// setPanels wires up gui.Panels from the panel constructors that exist today.
+// Grows as later panels (ECS at s3, EC2/S3/EKS/ECR/Secrets at s4-s5) land.
+func (gui *Gui) setPanels() {
+	gui.Panels = Panels{
+		Profile: gui.getProfilePanel(),
+		Menu:    gui.getMenuPanel(),
+	}
+}

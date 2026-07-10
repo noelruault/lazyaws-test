@@ -52,8 +52,9 @@ func (gui *Gui) getProfilePanel() *panels.SideListPanel[string] {
 }
 
 // refreshProfile (re)loads the profile list from ~/.aws/config, preserving the
-// currently-connected profile's selection. Unwired until s2-bootstrap-delete-old-ui
-// calls it on startup (s6-refresh-strategy wires R/r to it later).
+// currently-connected profile's selection. Called once at startup by Gui.Run()
+// (s2-gui-core-viewsb) and after every successful profile switch;
+// s6-refresh-strategy wires R/r to it later.
 func (gui *Gui) refreshProfile() error {
 	gui.Panels.Profile.SetItems(listAWSProfiles())
 
