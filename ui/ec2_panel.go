@@ -167,32 +167,39 @@ func formatEC2Config(d *aws.InstanceDetails, asg *aws.ASGMembership) string {
 
 // renderEC2Status fetches instance health + scheduled events plus CloudWatch
 // alarms, console output, and screenshot tied to this instance, gen-checked.
+// Auto-refreshes every 10s while the tab is visible (contract §2.17) via
+// NewTickerTask — canceled automatically by TaskManager when the tab loses
+// focus, same mechanism as the ECS Logs tab's 5s tail.
 func (gui *Gui) renderEC2Status(inst *aws.Instance) tasks.TaskFunc {
 	id := inst.ID
-	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
-		gen := gui.Gen
-		fetchCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
+	return gui.NewTickerTask(TickerTaskOpts{
+		Duration: 10 * time.Second,
+		Before:   func(ctx context.Context) { gui.clearMainView() },
+		Func: func(ctx context.Context, notifyStopped chan struct{}) {
+			gen := gui.Gen
+			fetchCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
 
-		status, err := gui.Client.GetInstanceStatus(fetchCtx, id)
-		if gen != gui.Gen {
-			return
-		}
-		if err != nil {
-			gui.RenderStringMain("error loading instance status: " + err.Error())
-			return
-		}
+			status, err := gui.Client.GetInstanceStatus(fetchCtx, id)
+			if gen != gui.Gen {
+				return
+			}
+			if err != nil {
+				gui.reRenderStringMain("error loading instance status: " + err.Error())
+				return
+			}
 
-		// Alarms, console output, and screenshot are best-effort: errors don't blank
-		// out the status/scheduled-events we already have.
-		alarms, _ := gui.Client.GetInstanceAlarms(fetchCtx, id)
-		consoleOutput, _ := gui.Client.GetConsoleOutput(fetchCtx, id)
-		consoleScreenshot, _ := gui.Client.GetConsoleScreenshot(fetchCtx, id)
-		if gen != gui.Gen {
-			return
-		}
-		gui.RenderStringMain(formatEC2Status(status, alarms, consoleOutput, consoleScreenshot))
-	}})
+			// Alarms, console output, and screenshot are best-effort: errors don't blank
+			// out the status/scheduled-events we already have.
+			alarms, _ := gui.Client.GetInstanceAlarms(fetchCtx, id)
+			consoleOutput, _ := gui.Client.GetConsoleOutput(fetchCtx, id)
+			consoleScreenshot, _ := gui.Client.GetConsoleScreenshot(fetchCtx, id)
+			if gen != gui.Gen {
+				return
+			}
+			gui.reRenderStringMain(formatEC2Status(status, alarms, consoleOutput, consoleScreenshot))
+		},
+	})
 }
 
 func formatEC2Status(s *aws.InstanceStatus, alarms []aws.InstanceAlarm, consoleOutput, consoleScreenshot string) string {
@@ -237,23 +244,28 @@ func formatEC2Status(s *aws.InstanceStatus, alarms []aws.InstanceAlarm, consoleO
 
 // renderEC2Metrics fetches plain-number CPU/network/disk CloudWatch metrics,
 // gen-checked (asciigraph rendering is a later polish, not v1 scope).
+// Auto-refreshes every 10s while the tab is visible (contract §2.17).
 func (gui *Gui) renderEC2Metrics(inst *aws.Instance) tasks.TaskFunc {
 	id := inst.ID
-	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
-		gen := gui.Gen
-		fetchCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
+	return gui.NewTickerTask(TickerTaskOpts{
+		Duration: 10 * time.Second,
+		Before:   func(ctx context.Context) { gui.clearMainView() },
+		Func: func(ctx context.Context, notifyStopped chan struct{}) {
+			gen := gui.Gen
+			fetchCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
 
-		metrics, err := gui.Client.GetInstanceMetrics(fetchCtx, id)
-		if gen != gui.Gen {
-			return
-		}
-		if err != nil {
-			gui.RenderStringMain("error loading metrics: " + err.Error())
-			return
-		}
-		gui.RenderStringMain(formatEC2Metrics(metrics))
-	}})
+			metrics, err := gui.Client.GetInstanceMetrics(fetchCtx, id)
+			if gen != gui.Gen {
+				return
+			}
+			if err != nil {
+				gui.reRenderStringMain("error loading metrics: " + err.Error())
+				return
+			}
+			gui.reRenderStringMain(formatEC2Metrics(metrics))
+		},
+	})
 }
 
 func formatEC2Metrics(m *aws.InstanceMetrics) string {

@@ -62,6 +62,11 @@ type Gui struct {
 
 	// secretsShowDeleted toggles whether to list deleted/scheduled-for-deletion secrets.
 	secretsShowDeleted bool
+
+	// throttledRefresh debounces refresh() so a burst of triggers (repeated R/r
+	// keypresses, a profile switch landing mid-refresh) collapses into one AWS
+	// reload per 50ms window (contract §2.17).
+	throttledRefresh *throttle
 }
 
 // Panels holds one SideListPanel per side view, plus the menu popup.
@@ -143,8 +148,37 @@ func NewGui(cfg *config.Config, client *aws.Client, errorChan chan error) (*Gui,
 		ErrorChan:     errorChan,
 		Client:        client,
 	}
+	gui.throttledRefresh = newThrottle(50*time.Millisecond, gui.refresh)
 
 	return gui, nil
+}
+
+// panelReloaders pairs each side panel's view name with its AWS-backed reload
+// func, shared by refresh() (all panels) and refreshFocusedPanel() (r key,
+// one panel).
+func (gui *Gui) panelReloaders() map[string]func() error {
+	return map[string]func() error{
+		"profile": gui.refreshProfile,
+		"ecs":     gui.loadECSList,
+		"ec2":     gui.loadEC2List,
+		"s3":      gui.loadS3List,
+		"eks":     gui.loadEKSList,
+		"ecr":     gui.loadECRList,
+		"secrets": gui.loadSecretsList,
+	}
+}
+
+// refresh reloads every side panel from AWS concurrently (goroutine per
+// panel, upstream gui.go:298 style); each load func gen-checks its own result
+// before applying it, so a superseded profile switch mid-flight is dropped
+// like any other async completion (contract §2.17). Called at startup, after
+// a profile switch, and by the R/r manual-refresh keys, always through
+// gui.throttledRefresh so bursts collapse into one reload.
+func (gui *Gui) refresh() {
+	for _, reload := range gui.panelReloaders() {
+		reload := reload
+		go func() { _ = reload() }()
+	}
 }
 
 // ShouldRefresh reports whether the main panel needs re-rendering for this context
@@ -237,32 +271,8 @@ func (gui *Gui) Run() error {
 		}
 	}
 
-	// Initial population of the panels that exist today (profile — a local
-	// ~/.aws/config read, no AWS call — plus ECS clusters and EC2 instances).
-	// s6-refresh-strategy adds the full gen-checked multi-panel refresh() plus
-	// R/r manual-refresh keys; this is the narrower startup-only piece Run() owns
-	// until then.
-	go func() {
-		_ = gui.refreshProfile()
-	}()
-	go func() {
-		_ = gui.loadECSList()
-	}()
-	go func() {
-		_ = gui.loadEC2List()
-	}()
-	go func() {
-		_ = gui.loadS3List()
-	}()
-	go func() {
-		_ = gui.loadEKSList()
-	}()
-	go func() {
-		_ = gui.loadECRList()
-	}()
-	go func() {
-		_ = gui.loadSecretsList()
-	}()
+	// Initial population of every panel (contract §2.17: full refresh on startup).
+	gui.throttledRefresh.Trigger()
 
 	err = g.MainLoop()
 	if err == gocui.ErrQuit {

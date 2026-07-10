@@ -109,7 +109,8 @@ func (gui *Gui) switchProfile(profile string) error {
 		gui.CurrentProfile = profile
 		gui.resetDependentPanelState()
 
-		return gui.refreshProfile()
+		gui.throttledRefresh.Trigger()
+		return nil
 	})
 }
 

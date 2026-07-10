@@ -70,15 +70,27 @@ func (gui *Gui) escape() error {
 	return nil
 }
 
-// refreshAll re-renders every side panel's list from its current (cached) items.
-// ponytail: no AWS reload yet — each panel gets a real Reload-from-AWS method as it
-// lands (s3+); wire that in here too once it exists.
-func (gui *Gui) refreshAll() error {
-	for _, panel := range gui.allSidePanels() {
-		if err := panel.RerenderList(); err != nil {
-			return err
-		}
+// handleRefreshAll is the "R" global manual refresh (contract §2.17):
+// reloads every side panel from AWS, throttled so a mashed key collapses
+// into one reload per 50ms window.
+func (gui *Gui) handleRefreshAll() error {
+	gui.throttledRefresh.Trigger()
+	return nil
+}
+
+// refreshFocusedPanel is the "r" manual refresh (contract §2.17): reloads
+// just the currently focused side panel from AWS. No-op when a popup or the
+// main panel has focus.
+func (gui *Gui) refreshFocusedPanel() error {
+	panel, ok := gui.currentSidePanel()
+	if !ok {
+		return nil
 	}
+	reload, ok := gui.panelReloaders()[panel.GetView().Name()]
+	if !ok {
+		return nil
+	}
+	go func() { _ = reload() }()
 	return nil
 }
 
@@ -103,7 +115,8 @@ func (gui *Gui) GetInitialKeybindings() []*Binding {
 		{ViewName: "", Key: gocui.KeyHome, Handler: gui.jumpToTopMain},
 		{ViewName: "", Key: 'x', Handler: gui.handleCreateOptionsMenu},
 		{ViewName: "", Key: '?', Handler: gui.handleCreateOptionsMenu},
-		{ViewName: "", Key: 'R', Handler: wrappedHandler(gui.refreshAll), Description: "refresh"},
+		{ViewName: "", Key: 'R', Handler: wrappedHandler(gui.handleRefreshAll), Description: "refresh"},
+		{ViewName: "", Key: 'r', Handler: wrappedHandler(gui.refreshFocusedPanel), Description: "refresh panel"},
 		{ViewName: "", Key: '+', Handler: wrappedHandler(gui.nextScreenMode), Description: "next screen mode"},
 		{ViewName: "", Key: '_', Handler: wrappedHandler(gui.prevScreenMode), Description: "previous screen mode"},
 
