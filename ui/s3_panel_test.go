@@ -8,7 +8,7 @@ import (
 )
 
 func TestFormatS3ConfigNilPublicAccessBlock(t *testing.T) {
-	out := formatS3Config("my-bucket", "Enabled", "eu-west-1", nil, nil, nil, nil, "computing…")
+	out := formatS3Config("my-bucket", "Enabled", "eu-west-1", nil, nil, nil, nil, nil, "computing…")
 	if !strings.Contains(out, "Block Public Access:\nnot configured") {
 		t.Errorf("formatS3Config with nil PAB should report not configured, got: %q", out)
 	}
@@ -22,7 +22,7 @@ func TestFormatS3ConfigNilPublicAccessBlock(t *testing.T) {
 
 func TestFormatS3ConfigWithPublicAccessBlock(t *testing.T) {
 	pab := &aws.PublicAccessBlock{BlockPublicAcls: true, IgnorePublicAcls: true, BlockPublicPolicy: false, RestrictPublicBuckets: false}
-	out := formatS3Config("my-bucket", "Disabled", "us-east-1", pab, nil, nil, nil, "1.0 KiB (3 objects)")
+	out := formatS3Config("my-bucket", "Disabled", "us-east-1", pab, nil, nil, nil, nil, "1.0 KiB (3 objects)")
 	if !strings.Contains(out, "Block public ACLs: true") {
 		t.Errorf("formatS3Config should surface BlockPublicAcls, got: %q", out)
 	}
@@ -54,7 +54,7 @@ func TestFormatS3ConfigMultipartUploads(t *testing.T) {
 	uploads := []aws.S3MultipartUpload{
 		{Key: "file.zip", UploadID: "abc123", Initiated: "2026-01-15 10:30:00", StorageClass: "STANDARD"},
 	}
-	out := formatS3Config("my-bucket", "Enabled", "us-east-1", nil, nil, nil, uploads, "1 KiB (1 objects)")
+	out := formatS3Config("my-bucket", "Enabled", "us-east-1", nil, nil, nil, nil, uploads, "1 KiB (1 objects)")
 	if !strings.Contains(out, "Multipart Uploads:") {
 		t.Errorf("formatS3Config should include Multipart Uploads section, got: %q", out)
 	}
@@ -67,14 +67,14 @@ func TestFormatS3ConfigMultipartUploads(t *testing.T) {
 }
 
 func TestFormatS3ConfigNoMultipartUploads(t *testing.T) {
-	out := formatS3Config("my-bucket", "Enabled", "us-east-1", nil, nil, nil, nil, "1 KiB (1 objects)")
+	out := formatS3Config("my-bucket", "Enabled", "us-east-1", nil, nil, nil, nil, nil, "1 KiB (1 objects)")
 	if !strings.Contains(out, "Multipart Uploads:\nnone") {
 		t.Errorf("formatS3Config with no uploads should report none, got: %q", out)
 	}
 }
 
 func TestFormatS3ConfigNilEncryption(t *testing.T) {
-	out := formatS3Config("my-bucket", "Enabled", "us-east-1", nil, nil, nil, nil, "1 KiB")
+	out := formatS3Config("my-bucket", "Enabled", "us-east-1", nil, nil, nil, nil, nil, "1 KiB")
 	if !strings.Contains(out, "Server-Side Encryption:\nnot configured (default AWS managed)") {
 		t.Errorf("formatS3Config with nil encryption should report not configured, got: %q", out)
 	}
@@ -82,7 +82,7 @@ func TestFormatS3ConfigNilEncryption(t *testing.T) {
 
 func TestFormatS3ConfigWithEncryption(t *testing.T) {
 	enc := &aws.BucketEncryption{Algorithm: "AES256"}
-	out := formatS3Config("my-bucket", "Enabled", "us-east-1", nil, nil, enc, nil, "1 KiB")
+	out := formatS3Config("my-bucket", "Enabled", "us-east-1", nil, nil, enc, nil, nil, "1 KiB")
 	if !strings.Contains(out, "Server-Side Encryption:") {
 		t.Errorf("formatS3Config should include Server-Side Encryption section, got: %q", out)
 	}
@@ -93,7 +93,7 @@ func TestFormatS3ConfigWithEncryption(t *testing.T) {
 
 func TestFormatS3ConfigWithKMSEncryption(t *testing.T) {
 	enc := &aws.BucketEncryption{Algorithm: "aws:kms", KMSKeyID: "arn:aws:kms:us-east-1:123456789012:key/12345678"}
-	out := formatS3Config("my-bucket", "Enabled", "us-east-1", nil, nil, enc, nil, "1 KiB")
+	out := formatS3Config("my-bucket", "Enabled", "us-east-1", nil, nil, enc, nil, nil, "1 KiB")
 	if !strings.Contains(out, "Algorithm: aws:kms") {
 		t.Errorf("formatS3Config should display KMS algorithm, got: %q", out)
 	}

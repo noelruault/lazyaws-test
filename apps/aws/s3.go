@@ -60,12 +60,22 @@ type S3ObjectDetails struct {
 	Metadata             map[string]string
 	Tags                 map[string]string
 	ServerSideEncryption string // e.g. "AES256" or "aws:kms"
+	LegalHoldStatus      string // "ON" or "OFF" or ""
+	RetentionMode        string // "GOVERNANCE" or "COMPLIANCE" or ""
+	RetentionUntilDate   string // ISO 8601 date or ""
 }
 
 // BucketEncryption represents the default encryption configuration for a bucket
 type BucketEncryption struct {
 	Algorithm string // "AES256" or "aws:kms"
 	KMSKeyID  string // KMS key ID (empty if using AES256)
+}
+
+// ObjectLockConfiguration represents the Object Lock setting for a bucket
+type ObjectLockConfiguration struct {
+	Enabled              bool   // true if Object Lock is enabled
+	DefaultRetentionMode string // "GOVERNANCE", "COMPLIANCE", or ""
+	DefaultRetentionDays int32  // days until expiration
 }
 
 // ProgressCallback is a function that receives progress updates
@@ -417,6 +427,17 @@ func (c *Client) GetObjectDetails(ctx context.Context, bucketName, key string) (
 		details.ServerSideEncryption = string(headResult.ServerSideEncryption)
 	}
 
+	// Get Object Lock legal hold and retention (if present)
+	if headResult.ObjectLockLegalHoldStatus != "" {
+		details.LegalHoldStatus = string(headResult.ObjectLockLegalHoldStatus)
+	}
+	if headResult.ObjectLockMode != "" {
+		details.RetentionMode = string(headResult.ObjectLockMode)
+	}
+	if headResult.ObjectLockRetainUntilDate != nil {
+		details.RetentionUntilDate = headResult.ObjectLockRetainUntilDate.Format("2006-01-02")
+	}
+
 	// Get object tags
 	tagInput := &s3.GetObjectTaggingInput{
 		Bucket: &bucketName,
@@ -635,6 +656,41 @@ func (c *Client) GetBucketEncryption(ctx context.Context, bucketName string) (*B
 		Algorithm: string(enc.SSEAlgorithm),
 		KMSKeyID:  getString(enc.KMSMasterKeyID),
 	}, nil
+}
+
+// GetBucketObjectLockConfiguration retrieves the Object Lock configuration for a bucket
+func (c *Client) GetBucketObjectLockConfiguration(ctx context.Context, bucketName string) (*ObjectLockConfiguration, error) {
+	input := &s3.GetObjectLockConfigurationInput{
+		Bucket: &bucketName,
+	}
+
+	result, err := c.S3.GetObjectLockConfiguration(ctx, input)
+	if err != nil {
+		if isAPIErrorCode(err, "ObjectLockConfigurationNotFoundError") {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get object lock configuration: %w", err)
+	}
+
+	if result.ObjectLockConfiguration == nil {
+		return nil, nil
+	}
+
+	cfg := result.ObjectLockConfiguration
+	config := &ObjectLockConfiguration{
+		Enabled: cfg.ObjectLockEnabled == types.ObjectLockEnabledEnabled,
+	}
+
+	// Populate default retention if set
+	if cfg.Rule != nil && cfg.Rule.DefaultRetention != nil {
+		dr := cfg.Rule.DefaultRetention
+		config.DefaultRetentionMode = string(dr.Mode)
+		if dr.Days != nil {
+			config.DefaultRetentionDays = *dr.Days
+		}
+	}
+
+	return config, nil
 }
 
 // GeneratePresignedURL generates a presigned URL for an S3 object
