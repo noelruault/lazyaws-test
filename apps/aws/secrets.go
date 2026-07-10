@@ -28,6 +28,7 @@ type SecretSummary struct {
 	OwningService   string
 	KMSKeyID        string
 	LastRotated     *time.Time
+	DeletedDate     *time.Time
 }
 
 // SecretDetails holds full secret info including value (string only for now).
@@ -39,6 +40,9 @@ type SecretDetails struct {
 	Rotation    *secretsmanagertypes.RotationRulesType
 	RotationARN string
 	RawJSON     string
+	// ResourcePolicy is the raw JSON resource-based policy attached to the
+	// secret ("" when none is set), fetched best-effort alongside DescribeSecret.
+	ResourcePolicy string
 }
 
 func (c *Client) ListSecrets(ctx context.Context) ([]SecretSummary, error) {
@@ -73,6 +77,7 @@ func (c *Client) ListSecrets(ctx context.Context) ([]SecretSummary, error) {
 				OwningService:   getString(s.OwningService),
 				KMSKeyID:        getString(s.KmsKeyId),
 				LastRotated:     s.LastRotatedDate,
+				DeletedDate:     s.DeletedDate,
 			}
 			items = append(items, item)
 		}
@@ -134,6 +139,7 @@ func (c *Client) GetSecretDetails(ctx context.Context, name string) (*SecretDeta
 			OwningService:   getString(desc.OwningService),
 			KMSKeyID:        getString(desc.KmsKeyId),
 			LastRotated:     desc.LastRotatedDate,
+			DeletedDate:     desc.DeletedDate,
 		},
 		Versions:    versions,
 		Replication: desc.ReplicationStatus,
@@ -144,7 +150,68 @@ func (c *Client) GetSecretDetails(ctx context.Context, name string) (*SecretDeta
 		details.HasReplication = true
 	}
 
+	// resource policy (best-effort, same tolerance as versions above: a
+	// secret with no attached policy isn't an error worth failing the whole
+	// details fetch over).
+	policyOut, policyErr := c.Secrets.GetResourcePolicy(ctx, &secretsmanager.GetResourcePolicyInput{SecretId: aws.String(name)})
+	if policyErr == nil && policyOut != nil {
+		details.ResourcePolicy = getString(policyOut.ResourcePolicy)
+	}
+
 	return details, nil
+}
+
+// RotateSecret triggers an immediate manual rotation.
+func (c *Client) RotateSecret(ctx context.Context, name string) error {
+	if c.Secrets == nil {
+		return fmt.Errorf("Secrets Manager client not initialized")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+
+	_, err := c.Secrets.RotateSecret(ctx, &secretsmanager.RotateSecretInput{
+		SecretId:          aws.String(name),
+		RotateImmediately: aws.Bool(true),
+	})
+	return err
+}
+
+// DeleteSecret schedules the secret for deletion after recoveryWindowDays
+// (7-30). Pass 0 to use AWS's own default (30 days).
+func (c *Client) DeleteSecret(ctx context.Context, name string, recoveryWindowDays int64) error {
+	if c.Secrets == nil {
+		return fmt.Errorf("Secrets Manager client not initialized")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+
+	input := &secretsmanager.DeleteSecretInput{SecretId: aws.String(name)}
+	if recoveryWindowDays > 0 {
+		input.RecoveryWindowInDays = aws.Int64(recoveryWindowDays)
+	}
+	_, err := c.Secrets.DeleteSecret(ctx, input)
+	return err
+}
+
+// RestoreSecret cancels a pending deletion, undoing DeleteSecret.
+func (c *Client) RestoreSecret(ctx context.Context, name string) error {
+	if c.Secrets == nil {
+		return fmt.Errorf("Secrets Manager client not initialized")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+
+	_, err := c.Secrets.RestoreSecret(ctx, &secretsmanager.RestoreSecretInput{SecretId: aws.String(name)})
+	return err
 }
 
 // GetSecretValueString fetches the plaintext secret value, deferred to the

@@ -56,6 +56,9 @@ type Gui struct {
 
 	// s3Objects is the S3 panel's Objects-tab position (prefix drill + cursor into the rendered listing).
 	s3Objects s3ObjectsState
+
+	// secretsReveal is the Secrets panel's Value-tab lazy-reveal flag (which secret, if any, is currently unmasked).
+	secretsReveal secretsRevealState
 }
 
 // Panels holds one SideListPanel per side view, plus the menu popup.
@@ -254,6 +257,9 @@ func (gui *Gui) Run() error {
 	go func() {
 		_ = gui.loadECRList()
 	}()
+	go func() {
+		_ = gui.loadSecretsList()
+	}()
 
 	err = g.MainLoop()
 	if err == gocui.ErrQuit {
@@ -272,6 +278,7 @@ func (gui *Gui) setPanels() {
 		S3:      gui.getS3Panel(),
 		EKS:     gui.getEKSPanel(),
 		ECR:     gui.getECRPanel(),
+		Secrets: gui.getSecretsPanel(),
 		Menu:    gui.getMenuPanel(),
 	}
 }

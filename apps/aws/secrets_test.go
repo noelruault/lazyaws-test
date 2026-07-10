@@ -1,0 +1,27 @@
+package aws
+
+import (
+	"context"
+	"testing"
+)
+
+func TestSecretsMutationsGuardNilClient(t *testing.T) {
+	c := &Client{}
+	ctx := context.Background()
+
+	if err := c.RotateSecret(ctx, "db-password"); err == nil {
+		t.Error("RotateSecret() with nil Secrets client should error")
+	}
+	if err := c.DeleteSecret(ctx, "db-password", 7); err == nil {
+		t.Error("DeleteSecret() with nil Secrets client should error")
+	}
+	if err := c.RestoreSecret(ctx, "db-password"); err == nil {
+		t.Error("RestoreSecret() with nil Secrets client should error")
+	}
+	if _, err := c.GetSecretDetails(ctx, "db-password"); err == nil {
+		t.Error("GetSecretDetails() with nil Secrets client should error")
+	}
+	if _, err := c.ListSecrets(ctx); err == nil {
+		t.Error("ListSecrets() with nil Secrets client should error")
+	}
+}

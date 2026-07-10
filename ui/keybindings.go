@@ -181,6 +181,8 @@ func (gui *Gui) GetInitialKeybindings() []*Binding {
 		&Binding{ViewName: "s3", Key: 'm', Handler: gui.handleS3ActionsMenu, Description: "actions menu"},
 		&Binding{ViewName: "eks", Key: 'm', Handler: gui.handleEKSActionsMenu, Description: "actions menu"},
 		&Binding{ViewName: "ecr", Key: 'm', Handler: gui.handleECRActionsMenu, Description: "actions menu"},
+		&Binding{ViewName: "secrets", Key: 'm', Handler: gui.handleSecretsActionsMenu, Description: "actions menu"},
+		&Binding{ViewName: "secrets", Key: 'v', Handler: gui.handleSecretsToggleReveal, Description: "reveal/mask value"},
 	)
 
 	for _, panel := range gui.allSidePanels() {
