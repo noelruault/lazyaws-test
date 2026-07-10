@@ -97,11 +97,17 @@ func (gui *Gui) getECSPanel() *panels.SideListPanel[*ecsRow] {
 						{Key: "config", Title: "Config", Render: gui.renderECSServiceConfig},
 						{Key: "deployments", Title: "Deployments", Render: gui.renderECSServiceDeployments},
 						{Key: "events", Title: "Events", Render: gui.renderECSServiceEvents},
+						{Key: "taskdef", Title: "Task Def", Render: func(row *ecsRow) tasks.TaskFunc {
+							return gui.renderECSTaskDefDiff(row.Service.TaskDefinition)
+						}},
 					}
 				case ecsLevelTasks:
 					return []panels.MainTab[*ecsRow]{
 						{Key: "config", Title: "Config", Render: gui.renderECSTaskConfig},
 						{Key: "logs", Title: "Logs", Render: gui.renderECSTaskLogs},
+						{Key: "taskdef", Title: "Task Def", Render: func(row *ecsRow) tasks.TaskFunc {
+							return gui.renderECSTaskDefDiff(row.Task.Config.TaskDefinition)
+						}},
 					}
 				default: // clusters
 					return []panels.MainTab[*ecsRow]{
@@ -392,6 +398,164 @@ func formatECSTaskConfig(t *aws.ECSTask) string {
 	}
 
 	return out
+}
+
+// renderECSTaskDefDiff browses a task definition family's revisions and diffs
+// the given revision against the one immediately before it (contract §2.10
+// MEDIUM parity: "rollback/root-cause"). Only current-vs-previous is diffed —
+// ponytail: an interactive two-revision picker needs a selectable list UI this
+// panel framework doesn't have yet, add if a diff other than current-vs-previous
+// is asked for.
+func (gui *Gui) renderECSTaskDefDiff(taskDefArn string) tasks.TaskFunc {
+	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
+		gen := gui.Gen
+		fetchCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+
+		family := aws.TaskDefinitionFamily(taskDefArn)
+		revisions, err := gui.Client.ListTaskDefinitions(fetchCtx, family)
+		if gen != gui.Gen {
+			return
+		}
+		if err != nil {
+			gui.RenderStringMain("error listing task definition revisions: " + err.Error())
+			return
+		}
+
+		var current, previous *aws.ECSTaskDefinitionDetail
+		for i, r := range revisions {
+			if r.Arn != taskDefArn {
+				continue
+			}
+			current, _ = gui.Client.DescribeTaskDefinitionDetail(fetchCtx, r.Arn)
+			if i+1 < len(revisions) {
+				previous, _ = gui.Client.DescribeTaskDefinitionDetail(fetchCtx, revisions[i+1].Arn)
+			}
+			break
+		}
+		if gen != gui.Gen {
+			return
+		}
+		gui.RenderStringMain(formatECSTaskDefDiff(family, revisions, taskDefArn, current, previous))
+	}})
+}
+
+func formatECSTaskDefDiff(family string, revisions []aws.ECSTaskDefinitionRevision, currentArn string, current, previous *aws.ECSTaskDefinitionDetail) string {
+	out := fmt.Sprintf("Family: %s\n\nRevisions:\n", family)
+	if len(revisions) == 0 {
+		out += "none\n"
+	}
+	for _, r := range revisions {
+		marker := "  "
+		if r.Arn == currentArn {
+			marker = "->"
+		}
+		out += fmt.Sprintf("%s rev %d\n", marker, r.Revision)
+	}
+
+	out += "\nDiff (this revision vs previous):\n"
+	if current == nil {
+		return out + "no revision data\n"
+	}
+	if previous == nil {
+		return out + "no previous revision to diff against\n"
+	}
+	lines := diffTaskDefinitions(previous, current)
+	if len(lines) == 0 {
+		return out + "no differences\n"
+	}
+	for _, l := range lines {
+		out += l + "\n"
+	}
+	return out
+}
+
+// diffTaskDefinitions reports the container image/cpu/mem/env changes between
+// two task definition revisions (a = older, b = newer).
+func diffTaskDefinitions(a, b *aws.ECSTaskDefinitionDetail) []string {
+	var lines []string
+	if a.CPU != b.CPU {
+		lines = append(lines, fmt.Sprintf("task cpu: %s -> %s", a.CPU, b.CPU))
+	}
+	if a.Memory != b.Memory {
+		lines = append(lines, fmt.Sprintf("task memory: %s -> %s", a.Memory, b.Memory))
+	}
+
+	aByName := containersByName(a.Containers)
+	bByName := containersByName(b.Containers)
+	names := make(map[string]struct{}, len(aByName)+len(bByName))
+	for n := range aByName {
+		names[n] = struct{}{}
+	}
+	for n := range bByName {
+		names[n] = struct{}{}
+	}
+	sortedNames := make([]string, 0, len(names))
+	for n := range names {
+		sortedNames = append(sortedNames, n)
+	}
+	sort.Strings(sortedNames)
+
+	for _, name := range sortedNames {
+		ac, aok := aByName[name]
+		bc, bok := bByName[name]
+		switch {
+		case !aok:
+			lines = append(lines, fmt.Sprintf("container %s: added (%s)", name, bc.Image))
+		case !bok:
+			lines = append(lines, fmt.Sprintf("container %s: removed (was %s)", name, ac.Image))
+		default:
+			if ac.Image != bc.Image {
+				lines = append(lines, fmt.Sprintf("container %s image: %s -> %s", name, ac.Image, bc.Image))
+			}
+			if ac.CPU != bc.CPU {
+				lines = append(lines, fmt.Sprintf("container %s cpu: %d -> %d", name, ac.CPU, bc.CPU))
+			}
+			if ac.Memory != bc.Memory {
+				lines = append(lines, fmt.Sprintf("container %s memory: %d -> %d", name, ac.Memory, bc.Memory))
+			}
+			lines = append(lines, diffEnv(name, ac.Environment, bc.Environment)...)
+		}
+	}
+	return lines
+}
+
+func containersByName(containers []aws.ECSTaskDefinitionContainer) map[string]aws.ECSTaskDefinitionContainer {
+	m := make(map[string]aws.ECSTaskDefinitionContainer, len(containers))
+	for _, c := range containers {
+		m[c.Name] = c
+	}
+	return m
+}
+
+func diffEnv(container string, a, b map[string]string) []string {
+	var lines []string
+	keys := make(map[string]struct{}, len(a)+len(b))
+	for k := range a {
+		keys[k] = struct{}{}
+	}
+	for k := range b {
+		keys[k] = struct{}{}
+	}
+	sortedKeys := make([]string, 0, len(keys))
+	for k := range keys {
+		sortedKeys = append(sortedKeys, k)
+	}
+	sort.Strings(sortedKeys)
+
+	for _, k := range sortedKeys {
+		av, aok := a[k]
+		bv, bok := b[k]
+		switch {
+		case !aok:
+			lines = append(lines, fmt.Sprintf("container %s env %s: added (%s)", container, k, bv))
+		case !bok:
+			lines = append(lines, fmt.Sprintf("container %s env %s: removed", container, k))
+		case av != bv:
+			lines = append(lines, fmt.Sprintf("container %s env %s: %s -> %s", container, k, av, bv))
+		}
+	}
+	return lines
 }
 
 // renderECSTaskLogs tails CloudWatch logs every 5s (contract §2.10) via the

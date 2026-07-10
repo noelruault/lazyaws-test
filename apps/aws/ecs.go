@@ -163,6 +163,31 @@ type ECSClusterData struct {
 	Tags     map[string]string
 }
 
+// ECSTaskDefinitionRevision is one revision within a task definition family.
+type ECSTaskDefinitionRevision struct {
+	Arn      string
+	Revision int32
+}
+
+// ECSTaskDefinitionContainer captures the container-level fields relevant to a
+// revision diff (image/cpu/mem/env), not the full container definition.
+type ECSTaskDefinitionContainer struct {
+	Name        string
+	Image       string
+	CPU         int32
+	Memory      int32
+	Environment map[string]string
+}
+
+// ECSTaskDefinitionDetail captures the fields relevant to a revision diff.
+type ECSTaskDefinitionDetail struct {
+	Family     string
+	Revision   int32
+	CPU        string
+	Memory     string
+	Containers []ECSTaskDefinitionContainer
+}
+
 // ListECSClusters returns ECS cluster summaries (name, status, counts).
 func (c *Client) ListECSClusters(ctx context.Context) ([]ECSCluster, error) {
 	if c.ECS == nil {
@@ -694,6 +719,139 @@ func (c *Client) listClusterTags(ctx context.Context, clusterName string) (map[s
 		}
 	}
 	return tags, nil
+}
+
+// ListTaskDefinitionFamilies returns all task definition family names (for
+// rollback/root-cause browsing, contract §2.10 MEDIUM parity item).
+func (c *Client) ListTaskDefinitionFamilies(ctx context.Context) ([]string, error) {
+	if c.ECS == nil {
+		return nil, fmt.Errorf("ECS client not initialized")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+
+	var families []string
+	var nextToken *string
+	for {
+		out, err := c.ECS.ListTaskDefinitionFamilies(ctx, &ecs.ListTaskDefinitionFamiliesInput{NextToken: nextToken})
+		if err != nil {
+			return nil, fmt.Errorf("failed to list task definition families: %w", err)
+		}
+		families = append(families, out.Families...)
+		if out.NextToken == nil {
+			break
+		}
+		nextToken = out.NextToken
+	}
+	return families, nil
+}
+
+// ListTaskDefinitions returns a family's revisions, newest first. Revision
+// number is parsed from the ARN suffix rather than describing every revision
+// (that would be one DescribeTaskDefinition call per revision just to browse).
+func (c *Client) ListTaskDefinitions(ctx context.Context, family string) ([]ECSTaskDefinitionRevision, error) {
+	if c.ECS == nil {
+		return nil, fmt.Errorf("ECS client not initialized")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+
+	var arns []string
+	var nextToken *string
+	for {
+		out, err := c.ECS.ListTaskDefinitions(ctx, &ecs.ListTaskDefinitionsInput{
+			FamilyPrefix: &family,
+			Sort:         ecsTypes.SortOrderDesc,
+			NextToken:    nextToken,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to list task definitions for family %s: %w", family, err)
+		}
+		arns = append(arns, out.TaskDefinitionArns...)
+		if out.NextToken == nil {
+			break
+		}
+		nextToken = out.NextToken
+	}
+
+	revisions := make([]ECSTaskDefinitionRevision, len(arns))
+	for i, arn := range arns {
+		revisions[i] = ECSTaskDefinitionRevision{Arn: arn, Revision: extractTaskDefRevision(arn)}
+	}
+	return revisions, nil
+}
+
+// DescribeTaskDefinitionDetail fetches the container-level fields (image/cpu/mem/env)
+// needed to diff two revisions of a task definition.
+func (c *Client) DescribeTaskDefinitionDetail(ctx context.Context, taskDefArn string) (*ECSTaskDefinitionDetail, error) {
+	if c.ECS == nil {
+		return nil, fmt.Errorf("ECS client not initialized")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+
+	out, err := c.ECS.DescribeTaskDefinition(ctx, &ecs.DescribeTaskDefinitionInput{TaskDefinition: &taskDefArn})
+	if err != nil {
+		return nil, fmt.Errorf("failed to describe task definition %s: %w", taskDefArn, err)
+	}
+	td := out.TaskDefinition
+
+	detail := &ECSTaskDefinitionDetail{
+		Family:   getString(td.Family),
+		Revision: td.Revision,
+		CPU:      getString(td.Cpu),
+		Memory:   getString(td.Memory),
+	}
+	for _, cd := range td.ContainerDefinitions {
+		env := make(map[string]string, len(cd.Environment))
+		for _, kv := range cd.Environment {
+			env[getString(kv.Name)] = getString(kv.Value)
+		}
+		detail.Containers = append(detail.Containers, ECSTaskDefinitionContainer{
+			Name:        getString(cd.Name),
+			Image:       getString(cd.Image),
+			CPU:         cd.Cpu,
+			Memory:      getInt32Value(cd.Memory),
+			Environment: env,
+		})
+	}
+	return detail, nil
+}
+
+// TaskDefinitionFamily extracts the family name from a task definition ARN
+// (".../task-definition/<family>:<revision>"), no client needed.
+func TaskDefinitionFamily(taskDefArn string) string {
+	rest := taskDefArn
+	if idx := strings.LastIndex(taskDefArn, "/"); idx != -1 {
+		rest = taskDefArn[idx+1:]
+	}
+	if idx := strings.LastIndex(rest, ":"); idx != -1 {
+		return rest[:idx]
+	}
+	return rest
+}
+
+// extractTaskDefRevision parses the trailing ":<revision>" off a task
+// definition ARN. Returns 0 if the ARN has no numeric suffix.
+func extractTaskDefRevision(arn string) int32 {
+	idx := strings.LastIndex(arn, ":")
+	if idx == -1 {
+		return 0
+	}
+	v, err := strconv.Atoi(arn[idx+1:])
+	if err != nil {
+		return 0
+	}
+	return int32(v)
 }
 
 func (c *Client) fetchLogEvents(ctx context.Context, group, stream string, limit int32) ([]ECSLogEvent, error) {

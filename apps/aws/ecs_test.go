@@ -17,6 +17,38 @@ func TestExecECSTask(t *testing.T) {
 	}
 }
 
+func TestTaskDefinitionFamily(t *testing.T) {
+	tests := []struct {
+		arn  string
+		want string
+	}{
+		{arn: "arn:aws:ecs:eu-west-1:123:task-definition/web:7", want: "web"},
+		{arn: "arn:aws:ecs:eu-west-1:123:task-definition/web", want: "web"},
+		{arn: "web:7", want: "web"},
+	}
+	for _, tt := range tests {
+		if got := TaskDefinitionFamily(tt.arn); got != tt.want {
+			t.Errorf("TaskDefinitionFamily(%q) = %q, want %q", tt.arn, got, tt.want)
+		}
+	}
+}
+
+func TestExtractTaskDefRevision(t *testing.T) {
+	tests := []struct {
+		arn  string
+		want int32
+	}{
+		{arn: "arn:aws:ecs:eu-west-1:123:task-definition/web:7", want: 7},
+		{arn: "arn:aws:ecs:eu-west-1:123:task-definition/web", want: 0},
+		{arn: "not-an-arn", want: 0},
+	}
+	for _, tt := range tests {
+		if got := extractTaskDefRevision(tt.arn); got != tt.want {
+			t.Errorf("extractTaskDefRevision(%q) = %d, want %d", tt.arn, got, tt.want)
+		}
+	}
+}
+
 func TestChunkStrings(t *testing.T) {
 	tests := []struct {
 		name  string

@@ -140,3 +140,74 @@ func TestFormatECSLogStreamsNone(t *testing.T) {
 		t.Errorf("formatECSLogStreams(nil) = %q, want a \"no logs configured\" message", got)
 	}
 }
+
+func TestDiffTaskDefinitions(t *testing.T) {
+	older := &aws.ECSTaskDefinitionDetail{
+		CPU: "256", Memory: "512",
+		Containers: []aws.ECSTaskDefinitionContainer{
+			{Name: "web", Image: "app:1.0", CPU: 128, Memory: 256, Environment: map[string]string{"LOG_LEVEL": "info"}},
+			{Name: "sidecar", Image: "proxy:1.0"},
+		},
+	}
+	newer := &aws.ECSTaskDefinitionDetail{
+		CPU: "512", Memory: "512",
+		Containers: []aws.ECSTaskDefinitionContainer{
+			{Name: "web", Image: "app:2.0", CPU: 128, Memory: 512, Environment: map[string]string{"LOG_LEVEL": "debug", "NEW_VAR": "x"}},
+			{Name: "collector", Image: "otel:1.0"},
+		},
+	}
+
+	lines := diffTaskDefinitions(older, newer)
+	out := strings.Join(lines, "\n")
+
+	for _, want := range []string{
+		"task cpu: 256 -> 512",
+		"container web image: app:1.0 -> app:2.0",
+		"container web memory: 256 -> 512",
+		"container web env LOG_LEVEL: info -> debug",
+		"container web env NEW_VAR: added (x)",
+		"container sidecar: removed (was proxy:1.0)",
+		"container collector: added (otel:1.0)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("diffTaskDefinitions() missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestDiffTaskDefinitionsNoChanges(t *testing.T) {
+	rev := &aws.ECSTaskDefinitionDetail{CPU: "256", Memory: "512", Containers: []aws.ECSTaskDefinitionContainer{
+		{Name: "web", Image: "app:1.0"},
+	}}
+	if lines := diffTaskDefinitions(rev, rev); len(lines) != 0 {
+		t.Errorf("diffTaskDefinitions(x, x) = %v, want no differences", lines)
+	}
+}
+
+func TestFormatECSTaskDefDiff(t *testing.T) {
+	revisions := []aws.ECSTaskDefinitionRevision{
+		{Arn: "arn:aws:ecs:x:y:task-definition/web:3", Revision: 3},
+		{Arn: "arn:aws:ecs:x:y:task-definition/web:2", Revision: 2},
+	}
+	current := &aws.ECSTaskDefinitionDetail{CPU: "256", Containers: []aws.ECSTaskDefinitionContainer{{Name: "web", Image: "app:2.0"}}}
+	previous := &aws.ECSTaskDefinitionDetail{CPU: "128", Containers: []aws.ECSTaskDefinitionContainer{{Name: "web", Image: "app:1.0"}}}
+
+	out := formatECSTaskDefDiff("web", revisions, revisions[0].Arn, current, previous)
+
+	for _, want := range []string{"Family: web", "rev 3", "rev 2", "task cpu: 128 -> 256", "app:1.0 -> app:2.0"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("formatECSTaskDefDiff() missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestFormatECSTaskDefDiffNoPrevious(t *testing.T) {
+	revisions := []aws.ECSTaskDefinitionRevision{{Arn: "arn:x:1", Revision: 1}}
+	current := &aws.ECSTaskDefinitionDetail{}
+
+	out := formatECSTaskDefDiff("web", revisions, revisions[0].Arn, current, nil)
+
+	if !strings.Contains(out, "no previous revision") {
+		t.Errorf("formatECSTaskDefDiff() = %q, want a \"no previous revision\" message", out)
+	}
+}
