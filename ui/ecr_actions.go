@@ -22,7 +22,19 @@ func (gui *Gui) handleECRActionsMenu(g *gocui.Gui, v *gocui.View) error {
 		return nil
 	}
 
+	tagMutabilityLabel := "Enable tag immutability"
+	if repo.TagMutability == "IMMUTABLE" {
+		tagMutabilityLabel = "Disable tag immutability"
+	}
+
+	scanOnPushLabel := "Enable scan-on-push"
+	if repo.ScanOnPush {
+		scanOnPushLabel = "Disable scan-on-push"
+	}
+
 	items := []*types.MenuItem{
+		{Label: tagMutabilityLabel, OnPress: func() error { return gui.handleECRToggleTagMutability(repo) }},
+		{Label: scanOnPushLabel, OnPress: func() error { return gui.handleECRToggleScanOnPush(repo) }},
 		{Label: "Edit lifecycle policy", OnPress: func() error { return gui.handleECREditLifecyclePolicy(repo) }},
 		{Label: "Preview lifecycle policy (dry run)", OnPress: func() error { return gui.handleECRPreviewLifecyclePolicy(repo) }},
 		{Label: "Delete image", OnPress: func() error { return gui.handleECRDeleteImage(repo) }},
@@ -180,4 +192,36 @@ func ecrDeleteRepositoryPrompt(repoName string, imageCount int) string {
 		prompt = fmt.Sprintf("Delete repository %s AND force-delete its %d image(s)? This cannot be undone.", repoName, imageCount)
 	}
 	return color.New(color.FgRed).SprintFunc()(prompt)
+}
+
+// handleECRToggleTagMutability toggles image tag mutability (MUTABLE ↔ IMMUTABLE).
+func (gui *Gui) handleECRToggleTagMutability(repo *aws.ECRRepository) error {
+	immutable := repo.TagMutability != "IMMUTABLE"
+	action := "disable"
+	if immutable {
+		action = "enable"
+	}
+	return gui.createConfirmationPanel("Toggle tag immutability", fmt.Sprintf("%s tag immutability for %s?", strings.Title(action), repo.Name), func(g *gocui.Gui, v *gocui.View) error {
+		return gui.WithWaitingStatus("updating tag mutability", func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			return gui.Client.SetImageTagMutability(ctx, repo.Name, immutable)
+		})
+	}, nil)
+}
+
+// handleECRToggleScanOnPush toggles scan-on-push for the repository.
+func (gui *Gui) handleECRToggleScanOnPush(repo *aws.ECRRepository) error {
+	enable := !repo.ScanOnPush
+	action := "disable"
+	if enable {
+		action = "enable"
+	}
+	return gui.createConfirmationPanel("Toggle scan-on-push", fmt.Sprintf("%s scan-on-push for %s?", strings.Title(action), repo.Name), func(g *gocui.Gui, v *gocui.View) error {
+		return gui.WithWaitingStatus("updating scan-on-push", func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			return gui.Client.SetScanOnPush(ctx, repo.Name, enable)
+		})
+	}, nil)
 }

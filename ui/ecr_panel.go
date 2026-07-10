@@ -103,6 +103,13 @@ func formatECRConfig(repo *aws.ECRRepository) string {
 		"Encryption":     formatECREncryption(repo),
 	})
 
+	out += "\nRepository Policy:\n"
+	if repo.PolicyText == "" {
+		out += "not configured\n"
+	} else {
+		out += repo.PolicyText + "\n"
+	}
+
 	out += "\nLifecycle Policy:\n"
 	if repo.LifecyclePolicy == "" {
 		out += "not configured\n"

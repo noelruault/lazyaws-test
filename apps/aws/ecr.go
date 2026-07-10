@@ -490,6 +490,52 @@ func (c *Client) DeleteECRImage(ctx context.Context, repoName, digest string) er
 	return nil
 }
 
+// SetImageTagMutability toggles tag mutability on a repository.
+func (c *Client) SetImageTagMutability(ctx context.Context, repoName string, immutable bool) error {
+	if c.ECR == nil {
+		return fmt.Errorf("ECR client not initialized")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+	tagMutability := ecrTypes.ImageTagMutabilityMutable
+	if immutable {
+		tagMutability = ecrTypes.ImageTagMutabilityImmutable
+	}
+	_, err := c.ECR.PutImageTagMutability(ctx, &ecr.PutImageTagMutabilityInput{
+		RepositoryName:     aws.String(repoName),
+		ImageTagMutability: tagMutability,
+	})
+	if err != nil {
+		return fmt.Errorf("set image tag mutability: %w", err)
+	}
+	return nil
+}
+
+// SetScanOnPush toggles scan-on-push for a repository.
+func (c *Client) SetScanOnPush(ctx context.Context, repoName string, enable bool) error {
+	if c.ECR == nil {
+		return fmt.Errorf("ECR client not initialized")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+	_, err := c.ECR.PutImageScanningConfiguration(ctx, &ecr.PutImageScanningConfigurationInput{
+		RepositoryName: aws.String(repoName),
+		ImageScanningConfiguration: &ecrTypes.ImageScanningConfiguration{
+			ScanOnPush: enable,
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("set scan on push: %w", err)
+	}
+	return nil
+}
+
 func getInt64Value(v *int64) int64 {
 	if v == nil {
 		return 0
