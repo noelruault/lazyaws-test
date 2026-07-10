@@ -42,6 +42,9 @@ type Gui struct {
 	// Client is the AWS client for the currently selected profile. Swapped wholesale on profile switch (see s2-profile-panel).
 	Client *aws.Client
 
+	// CurrentProfile is the name of the profile Client is currently connected as ("" before any successful switch).
+	CurrentProfile string
+
 	// Gen is bumped on every profile switch; every async completion handler checks msg.gen == gui.Gen before applying its result, so results from a superseded profile are dropped.
 	Gen int
 

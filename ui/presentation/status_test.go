@@ -29,3 +29,24 @@ func TestStatusCell(t *testing.T) {
 		}
 	}
 }
+
+func TestGetProfileDisplayStrings(t *testing.T) {
+	cases := []struct {
+		name                          string
+		profile, current, region, acc string
+		want                          string
+	}{
+		{"not current", "staging", "prod", "us-east-1", "123", "staging"},
+		{"current, no credentials yet", "prod", "prod", "", "", "prod ▸ no credentials"},
+		{"current, connected", "prod", "prod", "us-east-1", "123456789012", "prod ▸ us-east-1 ▸ 123456789012"},
+	}
+	for _, c := range cases {
+		cells := GetProfileDisplayStrings(c.profile, c.current, c.region, c.acc)
+		if len(cells) != 1 {
+			t.Fatalf("%s: got %d cells, want 1", c.name, len(cells))
+		}
+		if got := utils.Decolorise(cells[0]); got != c.want {
+			t.Errorf("%s: GetProfileDisplayStrings() = %q, want %q", c.name, got, c.want)
+		}
+	}
+}

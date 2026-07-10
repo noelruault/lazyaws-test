@@ -1,0 +1,208 @@
+// profile_panel.go — the lazyaws port of lazydocker's pkg/gui/project_panel.go
+// (MIT, © 2018 Jesse Duffield), adapted: lazyaws has no docker-compose project
+// concept, so this panel drives AWS profile selection instead (contract §2.9).
+package ui
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/jesseduffield/gocui"
+
+	"github.com/noelruault/lazyaws/apps/aws"
+	"github.com/noelruault/lazyaws/ui/panels"
+	"github.com/noelruault/lazyaws/ui/presentation"
+	"github.com/noelruault/lazyaws/ui/tasks"
+)
+
+func (gui *Gui) getProfilePanel() *panels.SideListPanel[string] {
+	return &panels.SideListPanel[string]{
+		ContextState: &panels.ContextState[string]{
+			GetMainTabs: func() []panels.MainTab[string] {
+				return []panels.MainTab[string]{
+					{Key: "credentials", Title: "Credentials", Render: gui.renderProfileCredentials},
+					{Key: "config", Title: "Config", Render: gui.renderProfileConfig},
+				}
+			},
+			GetItemContextCacheKey: func(profile string) string {
+				return "profile-" + profile
+			},
+		},
+
+		ListPanel: panels.ListPanel[string]{
+			List: panels.NewFilteredList[string](),
+			View: gui.Views.Profile,
+		},
+		NoItemsMessage: "no AWS profiles found in ~/.aws/config",
+		Gui:            gui.intoInterface(),
+
+		Sort: func(a, b string) bool { return a < b },
+		GetTableCells: func(profile string) []string {
+			region, accountID := "", ""
+			if profile == gui.CurrentProfile && gui.Client != nil {
+				region = gui.Client.GetRegion()
+				accountID = gui.Client.GetAccountID()
+			}
+			return presentation.GetProfileDisplayStrings(profile, gui.CurrentProfile, region, accountID)
+		},
+	}
+}
+
+// refreshProfile (re)loads the profile list from ~/.aws/config, preserving the
+// currently-connected profile's selection. Unwired until s2-bootstrap-delete-old-ui
+// calls it on startup (s6-refresh-strategy wires R/r to it later).
+func (gui *Gui) refreshProfile() error {
+	gui.Panels.Profile.SetItems(listAWSProfiles())
+
+	if gui.CurrentProfile != "" {
+		for i, p := range gui.Panels.Profile.List.GetItems() {
+			if p == gui.CurrentProfile {
+				gui.Panels.Profile.SetSelectedLineIdx(i)
+				break
+			}
+		}
+	}
+
+	return gui.Panels.Profile.RerenderList()
+}
+
+// handleProfileSwitch is the "profile" view's enter override (registered in
+// keybindings.go ahead of the generic side-panel enter loop): committing on a
+// profile switches to it instead of focusing the main panel.
+func (gui *Gui) handleProfileSwitch(g *gocui.Gui, v *gocui.View) error {
+	profile, err := gui.Panels.Profile.GetSelectedItem()
+	if err != nil {
+		return nil
+	}
+	return gui.switchProfile(profile)
+}
+
+// switchProfile is the profile-switch flow (contract §2.9): bump gui.Gen so
+// in-flight results from the superseded client are dropped on arrival, connect
+// off the UI thread via WithWaitingStatus, then on success swap the client and
+// reset dependent panel state. On failure the old client/state are left as-is.
+func (gui *Gui) switchProfile(profile string) error {
+	gui.Gen++
+	gen := gui.Gen
+
+	return gui.WithWaitingStatus("switching profile", func() error {
+		timeoutCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+
+		client, err := aws.NewClientWithProfile(timeoutCtx, profile, "")
+		if err != nil {
+			return err
+		}
+
+		if gen != gui.Gen {
+			// A later switch superseded this one while we were connecting.
+			return nil
+		}
+
+		gui.Client = client
+		gui.CurrentProfile = profile
+		gui.resetDependentPanelState()
+
+		return gui.refreshProfile()
+	})
+}
+
+// resetDependentPanelState clears every OTHER side panel's items on a profile
+// switch (contract §2.9: "reset ALL panel state"). The profile panel itself is
+// untouched — refreshProfile() re-renders it to reflect the new current profile.
+// ponytail: EC2/S3/EKS/ECR/Secrets are nil until their tickets (s4/s5) construct
+// them, so each check is a no-op today; ECS drill-to-level-0 and secret-reveal
+// clearing land with those panels.
+func (gui *Gui) resetDependentPanelState() {
+	gui.State.Panels.Main.ObjectKey = ""
+
+	if gui.Panels.EC2 != nil {
+		gui.Panels.EC2.SetItems(nil)
+	}
+	if gui.Panels.S3 != nil {
+		gui.Panels.S3.SetItems(nil)
+	}
+	if gui.Panels.EKS != nil {
+		gui.Panels.EKS.SetItems(nil)
+	}
+	if gui.Panels.ECR != nil {
+		gui.Panels.ECR.SetItems(nil)
+	}
+	if gui.Panels.Secrets != nil {
+		gui.Panels.Secrets.SetItems(nil)
+	}
+}
+
+func (gui *Gui) renderProfileCredentials(profile string) tasks.TaskFunc {
+	return gui.NewSimpleRenderStringTask(func() string {
+		if profile != gui.CurrentProfile || gui.Client == nil {
+			return "not connected — press enter to switch to this profile"
+		}
+
+		lines := []string{
+			"Account ID: " + orNone(gui.Client.GetAccountID()),
+			"Region: " + orNone(gui.Client.GetRegion()),
+		}
+		// ponytail: cache state + expiry live in ~/.lazyaws/session, but apps/aws
+		// doesn't export a reader for it yet (session.go's cachedSession/
+		// loadCachedSession are private) — deferred to a backend ticket rather
+		// than reaching into apps/aws from here (spec.md: apps/aws stays as-is).
+		return strings.Join(lines, "\n")
+	})
+}
+
+func (gui *Gui) renderProfileConfig(profile string) tasks.TaskFunc {
+	return gui.NewSimpleRenderStringTask(func() string {
+		return readAWSConfigSection(profile)
+	})
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
+}
+
+// readAWSConfigSection returns the raw ~/.aws/config section for profile,
+// header included ("[default]" or "[profile <name>]" per the AWS CLI format).
+func readAWSConfigSection(profile string) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "no ~/.aws/config found"
+	}
+
+	data, err := os.ReadFile(filepath.Join(home, ".aws", "config"))
+	if err != nil {
+		return "no ~/.aws/config found"
+	}
+
+	header := "[profile " + profile + "]"
+	if profile == "default" {
+		header = "[default]"
+	}
+
+	var section []string
+	inSection := false
+	for _, line := range strings.Split(string(data), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+			inSection = trimmed == header
+			if inSection {
+				section = append(section, line)
+			}
+			continue
+		}
+		if inSection && trimmed != "" {
+			section = append(section, line)
+		}
+	}
+
+	if len(section) == 0 {
+		return "no config section found for profile " + profile
+	}
+	return strings.Join(section, "\n")
+}

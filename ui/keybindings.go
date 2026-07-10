@@ -165,6 +165,13 @@ func (gui *Gui) GetInitialKeybindings() []*Binding {
 	}
 	setUpDownClickBindings("main", gui.scrollUpMain, gui.scrollDownMain, gui.handleMainClick)
 
+	// profile-panel enter is overridden to switch profile instead of focusing the
+	// main panel; registered ahead of the generic side-panel loop below so it
+	// matches first (execKeybindings returns on the first view-matching binding).
+	bindings = append(bindings,
+		&Binding{ViewName: "profile", Key: gocui.KeyEnter, Handler: gui.handleProfileSwitch, Description: "switch profile"},
+	)
+
 	for _, panel := range gui.allSidePanels() {
 		name := panel.GetView().Name()
 		bindings = append(bindings,

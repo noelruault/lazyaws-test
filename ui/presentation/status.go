@@ -90,3 +90,20 @@ func StatusCell(rawState string, style StatusStyle) string {
 	}
 	return utils.ColoredString(text, row.color)
 }
+
+// GetProfileDisplayStrings renders one profile-panel row. The currently-connected
+// profile (currentProfile) shows region + account id and is bolded; every other
+// profile shows its bare name. accountID empty (still connecting/no credentials)
+// shows "no credentials" instead.
+func GetProfileDisplayStrings(profile, currentProfile, region, accountID string) []string {
+	if profile != currentProfile {
+		return []string{profile}
+	}
+
+	display := profile + " ▸ no credentials"
+	if accountID != "" {
+		display = profile + " ▸ " + region + " ▸ " + accountID
+	}
+
+	return []string{utils.ColoredString(display, color.Bold)}
+}
