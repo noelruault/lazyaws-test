@@ -131,6 +131,7 @@ func (gui *Gui) resetDependentPanelState() {
 	if gui.Panels.S3 != nil {
 		gui.Panels.S3.SetItems(nil)
 	}
+	gui.s3Objects = s3ObjectsState{}
 	if gui.Panels.EKS != nil {
 		gui.Panels.EKS.SetItems(nil)
 	}

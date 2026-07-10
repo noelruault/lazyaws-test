@@ -347,3 +347,11 @@ func TestIndexOfSubstring(t *testing.T) {
 		}
 	}
 }
+
+func TestS3VersionedCopySource(t *testing.T) {
+	got := s3VersionedCopySource("my-bucket", "path/to/key.txt", "abc123")
+	want := "my-bucket/path/to/key.txt?versionId=abc123"
+	if got != want {
+		t.Errorf("s3VersionedCopySource() = %q, want %q", got, want)
+	}
+}

@@ -53,6 +53,9 @@ type Gui struct {
 
 	// ecsDrill is the ECS panel's drill position (clusters -> services -> tasks).
 	ecsDrill ecsDrillState
+
+	// s3Objects is the S3 panel's Objects-tab position (prefix drill + cursor into the rendered listing).
+	s3Objects s3ObjectsState
 }
 
 // Panels holds one SideListPanel per side view, plus the menu popup.

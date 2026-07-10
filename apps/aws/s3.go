@@ -457,6 +457,31 @@ func (c *Client) CopyObject(ctx context.Context, sourceBucket, sourceKey, destBu
 	return nil
 }
 
+// s3VersionedCopySource builds the "bucket/key?versionId=..." CopySource S3
+// expects to copy a specific object version over the current one.
+func s3VersionedCopySource(bucket, key, versionID string) string {
+	return fmt.Sprintf("%s/%s?versionId=%s", bucket, key, versionID)
+}
+
+// CopyObjectVersion restores a specific object version by copying it over the
+// current version — S3 has no native "restore", this is the standard trick:
+// a CopyObject whose CopySource names a version becomes the new current version.
+func (c *Client) CopyObjectVersion(ctx context.Context, bucketName, key, versionID string) error {
+	copySource := s3VersionedCopySource(bucketName, key, versionID)
+	input := &s3.CopyObjectInput{
+		Bucket:     &bucketName,
+		CopySource: &copySource,
+		Key:        &key,
+	}
+
+	_, err := c.S3.CopyObject(ctx, input)
+	if err != nil {
+		return fmt.Errorf("failed to restore object version: %w", err)
+	}
+
+	return nil
+}
+
 // CreateBucket creates a new S3 bucket
 func (c *Client) CreateBucket(ctx context.Context, bucketName, region string) error {
 	input := &s3.CreateBucketInput{

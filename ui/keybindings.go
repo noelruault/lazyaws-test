@@ -107,11 +107,13 @@ func (gui *Gui) GetInitialKeybindings() []*Binding {
 		{ViewName: "", Key: '+', Handler: wrappedHandler(gui.nextScreenMode), Description: "next screen mode"},
 		{ViewName: "", Key: '_', Handler: wrappedHandler(gui.prevScreenMode), Description: "previous screen mode"},
 
-		{ViewName: "main", Key: gocui.KeyEsc, Handler: gui.handleExitMain, Description: "return"},
+		{ViewName: "main", Key: gocui.KeyEsc, Handler: gui.handleMainEscape, Description: "return"},
 		{ViewName: "main", Key: gocui.KeyArrowLeft, Handler: gui.scrollLeftMain},
 		{ViewName: "main", Key: gocui.KeyArrowRight, Handler: gui.scrollRightMain},
 		{ViewName: "main", Key: 'h', Handler: gui.scrollLeftMain},
 		{ViewName: "main", Key: 'l', Handler: gui.scrollRightMain},
+		{ViewName: "main", Key: gocui.KeyEnter, Handler: wrappedHandler(gui.handleMainEnter), Description: "select"},
+		{ViewName: "main", Key: 'm', Handler: wrappedHandler(gui.handleMainAction), Description: "object actions"},
 
 		{ViewName: "filter", Key: gocui.KeyEnter, Handler: wrappedHandler(gui.commitFilter)},
 		{ViewName: "filter", Key: gocui.KeyEsc, Handler: wrappedHandler(gui.escapeFilterPrompt)},
@@ -163,7 +165,7 @@ func (gui *Gui) GetInitialKeybindings() []*Binding {
 	for _, panel := range gui.allListPanels() {
 		setUpDownClickBindings(panel.GetView().Name(), panel.HandlePrevLine, panel.HandleNextLine, panel.HandleClick)
 	}
-	setUpDownClickBindings("main", gui.scrollUpMain, gui.scrollDownMain, gui.handleMainClick)
+	setUpDownClickBindings("main", gui.handleMainUp, gui.handleMainDown, gui.handleMainClick)
 
 	// profile-panel enter is overridden to switch profile instead of focusing the
 	// main panel; ecs-panel enter/esc drill instead of focusing main/escaping.

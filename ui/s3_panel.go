@@ -24,6 +24,7 @@ func (gui *Gui) getS3Panel() *panels.SideListPanel[*aws.Bucket] {
 			GetMainTabs: func() []panels.MainTab[*aws.Bucket] {
 				return []panels.MainTab[*aws.Bucket]{
 					{Key: "config", Title: "Config", Render: gui.renderS3Config},
+					{Key: "objects", Title: "Objects", Render: gui.renderS3Objects},
 					{Key: "policy", Title: "Policy", Render: gui.renderS3Policy},
 				}
 			},
