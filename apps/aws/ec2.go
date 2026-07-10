@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -537,4 +538,64 @@ func (c *Client) CreateImageFromInstance(ctx context.Context, instanceID, imageN
 	}
 
 	return getString(result.ImageId), nil
+}
+
+// VolumeSnapshot represents an EBS snapshot of one of an instance's attached volumes.
+type VolumeSnapshot struct {
+	SnapshotID  string
+	VolumeID    string
+	State       string
+	Progress    string
+	StartTime   string
+	Description string
+	SizeGiB     int32
+}
+
+// ListVolumeSnapshots lists EBS snapshots for the given volume IDs (one
+// DescribeSnapshots call per instance, filtered to those volumes), newest first.
+func (c *Client) ListVolumeSnapshots(ctx context.Context, volumeIDs []string) ([]VolumeSnapshot, error) {
+	if len(volumeIDs) == 0 {
+		return nil, nil
+	}
+
+	result, err := c.EC2.DescribeSnapshots(ctx, &ec2.DescribeSnapshotsInput{
+		OwnerIds: []string{"self"},
+		Filters: []types.Filter{
+			{Name: &[]string{"volume-id"}[0], Values: volumeIDs},
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to describe snapshots: %w", err)
+	}
+
+	snapshots := make([]VolumeSnapshot, len(result.Snapshots))
+	for i, s := range result.Snapshots {
+		snapshots[i] = VolumeSnapshot{
+			SnapshotID:  getString(s.SnapshotId),
+			VolumeID:    getString(s.VolumeId),
+			State:       string(s.State),
+			Progress:    getString(s.Progress),
+			Description: getString(s.Description),
+			SizeGiB:     getInt32Value(s.VolumeSize),
+		}
+		if s.StartTime != nil {
+			snapshots[i].StartTime = s.StartTime.Format("2006-01-02 15:04:05")
+		}
+	}
+
+	sort.Slice(snapshots, func(i, j int) bool { return snapshots[i].StartTime > snapshots[j].StartTime })
+
+	return snapshots, nil
+}
+
+// CreateVolumeSnapshot creates an EBS snapshot from the given volume, returning the new snapshot ID.
+func (c *Client) CreateVolumeSnapshot(ctx context.Context, volumeID, description string) (string, error) {
+	result, err := c.EC2.CreateSnapshot(ctx, &ec2.CreateSnapshotInput{
+		VolumeId:    &volumeID,
+		Description: &description,
+	})
+	if err != nil {
+		return "", fmt.Errorf("failed to create snapshot: %w", err)
+	}
+	return getString(result.SnapshotId), nil
 }

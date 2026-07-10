@@ -257,7 +257,9 @@ func formatByteCount(b float64) string {
 	return fmt.Sprintf("%.1f %ciB", b/div, "KMGTPE"[exp])
 }
 
-// renderEC2Storage re-fetches instance detail for its EBS volumes.
+// renderEC2Storage re-fetches instance detail for its EBS volumes, then lists
+// each volume's snapshots (best-effort — a snapshot-listing error still shows
+// the volume table rather than blanking the tab).
 // ponytail: a second GetInstanceDetails round-trip when switching from the
 // Config tab — same tradeoff ECS's cluster Config/Tags split already accepted.
 func (gui *Gui) renderEC2Storage(inst *aws.Instance) tasks.TaskFunc {
@@ -275,11 +277,29 @@ func (gui *Gui) renderEC2Storage(inst *aws.Instance) tasks.TaskFunc {
 			gui.RenderStringMain("error loading storage: " + err.Error())
 			return
 		}
-		gui.RenderStringMain(formatEC2Storage(details.BlockDevices))
+
+		snapshots, err := gui.Client.ListVolumeSnapshots(fetchCtx, ec2VolumeIDs(details.BlockDevices))
+		if gen != gui.Gen {
+			return
+		}
+		if err != nil {
+			gui.Log.Warn(err.Error())
+		}
+		gui.RenderStringMain(formatEC2Storage(details.BlockDevices, snapshots))
 	}})
 }
 
-func formatEC2Storage(devices []aws.BlockDevice) string {
+func ec2VolumeIDs(devices []aws.BlockDevice) []string {
+	ids := make([]string, 0, len(devices))
+	for _, d := range devices {
+		if d.VolumeID != "" {
+			ids = append(ids, d.VolumeID)
+		}
+	}
+	return ids
+}
+
+func formatEC2Storage(devices []aws.BlockDevice, snapshots []aws.VolumeSnapshot) string {
 	if len(devices) == 0 {
 		return "no EBS volumes\n"
 	}
@@ -303,7 +323,15 @@ func formatEC2Storage(devices []aws.BlockDevice) string {
 	if err != nil {
 		return err.Error()
 	}
-	return table
+
+	out := table + "\nSnapshots:\n"
+	if len(snapshots) == 0 {
+		out += "none\n"
+	}
+	for _, s := range snapshots {
+		out += fmt.Sprintf("  %s vol:%s %s %s (%d GiB) started %s\n", s.SnapshotID, s.VolumeID, s.State, s.Progress, s.SizeGiB, s.StartTime)
+	}
+	return out
 }
 
 // renderEC2Security re-fetches instance detail for its attached security

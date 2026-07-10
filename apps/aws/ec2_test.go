@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"context"
 	"testing"
 )
 
@@ -90,5 +91,19 @@ func TestInstanceDetailsWithoutTypeInfo(t *testing.T) {
 	// Should still be able to access basic instance info
 	if details.ID != "i-1234567890" {
 		t.Errorf("Expected instance ID 'i-1234567890', got '%s'", details.ID)
+	}
+}
+
+// TestListVolumeSnapshotsNoVolumes guards the no-AWS-call fast path: an
+// instance with no attached volumes (e.g. instance-store only) shouldn't
+// trigger a DescribeSnapshots call at all.
+func TestListVolumeSnapshotsNoVolumes(t *testing.T) {
+	c := &Client{}
+	snapshots, err := c.ListVolumeSnapshots(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ListVolumeSnapshots(nil) error = %v, want nil", err)
+	}
+	if snapshots != nil {
+		t.Errorf("ListVolumeSnapshots(nil) = %v, want nil", snapshots)
 	}
 }

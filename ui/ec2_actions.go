@@ -37,6 +37,7 @@ func (gui *Gui) handleEC2ActionsMenu(g *gocui.Gui, v *gocui.View) error {
 		},
 		{Label: "Change instance type", OnPress: func() error { return gui.handleEC2ChangeInstanceType(inst) }},
 		{Label: "Create image", OnPress: func() error { return gui.handleEC2CreateImage(inst) }},
+		{Label: "Create snapshot", OnPress: func() error { return gui.handleEC2CreateSnapshot(inst) }},
 		{Label: "Toggle termination protection", OnPress: func() error { return gui.handleEC2ToggleTerminationProtection(inst) }},
 	}
 
@@ -110,5 +111,64 @@ func (gui *Gui) handleEC2CreateImage(inst *aws.Instance) error {
 			_, err := gui.Client.CreateImageFromInstance(ctx, inst.ID, imageName)
 			return err
 		})
+	})
+}
+
+// handleEC2CreateSnapshot creates an EBS snapshot from the selected instance's
+// attached volume(s). The volumes aren't known synchronously (they live on
+// InstanceDetails, not the flat Instance row shown in the panel), so this
+// fetches them off the UI thread first; a device picker only appears when more
+// than one volume is attached.
+func (gui *Gui) handleEC2CreateSnapshot(inst *aws.Instance) error {
+	return gui.WithWaitingStatus("preparing snapshot", func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+
+		details, err := gui.Client.GetInstanceDetails(ctx, inst.ID)
+		if err != nil {
+			return err
+		}
+
+		devices := ec2VolumeDevices(details.BlockDevices)
+		if len(devices) == 0 {
+			return fmt.Errorf("instance %s has no EBS volumes", inst.ID)
+		}
+		if len(devices) == 1 {
+			return gui.createEC2VolumeSnapshot(devices[0])
+		}
+
+		gui.g.Update(func(g *gocui.Gui) error {
+			items := make([]*types.MenuItem, len(devices))
+			for i, d := range devices {
+				items[i] = &types.MenuItem{
+					Label:   fmt.Sprintf("%s (%s)", d.DeviceName, d.VolumeID),
+					OnPress: func() error { return gui.createEC2VolumeSnapshot(d) },
+				}
+			}
+			return gui.Menu(CreateMenuOptions{Title: "Create snapshot — choose volume", Items: items})
+		})
+		return nil
+	})
+}
+
+// ec2VolumeDevices filters out block devices with no attached EBS volume
+// (e.g. instance-store devices show up with an empty VolumeID).
+func ec2VolumeDevices(devices []aws.BlockDevice) []aws.BlockDevice {
+	out := make([]aws.BlockDevice, 0, len(devices))
+	for _, d := range devices {
+		if d.VolumeID != "" {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// createEC2VolumeSnapshot runs the actual CreateSnapshot call off the UI thread.
+func (gui *Gui) createEC2VolumeSnapshot(device aws.BlockDevice) error {
+	return gui.WithWaitingStatus("creating snapshot of "+device.DeviceName, func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_, err := gui.Client.CreateVolumeSnapshot(ctx, device.VolumeID, "lazyaws snapshot of "+device.DeviceName)
+		return err
 	})
 }

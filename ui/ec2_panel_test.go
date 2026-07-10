@@ -26,8 +26,23 @@ func TestFormatByteCount(t *testing.T) {
 }
 
 func TestFormatEC2StorageEmpty(t *testing.T) {
-	if got := formatEC2Storage(nil); got != "no EBS volumes\n" {
-		t.Errorf("formatEC2Storage(nil) = %q, want no-volumes message", got)
+	if got := formatEC2Storage(nil, nil); got != "no EBS volumes\n" {
+		t.Errorf("formatEC2Storage(nil, nil) = %q, want no-volumes message", got)
+	}
+}
+
+func TestFormatEC2StorageSnapshots(t *testing.T) {
+	devices := []aws.BlockDevice{{DeviceName: "/dev/xvda", VolumeID: "vol-1", VolumeSize: 8, VolumeType: "gp3"}}
+
+	out := formatEC2Storage(devices, nil)
+	if !strings.Contains(out, "Snapshots:\nnone") {
+		t.Errorf("formatEC2Storage with no snapshots should report none, got: %q", out)
+	}
+
+	snapshots := []aws.VolumeSnapshot{{SnapshotID: "snap-1", VolumeID: "vol-1", State: "completed", Progress: "100%", SizeGiB: 8, StartTime: "2026-07-10 00:00:00"}}
+	out = formatEC2Storage(devices, snapshots)
+	if !strings.Contains(out, "snap-1 vol:vol-1 completed 100% (8 GiB)") {
+		t.Errorf("formatEC2Storage should list the snapshot, got: %q", out)
 	}
 }
 
