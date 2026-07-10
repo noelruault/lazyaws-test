@@ -117,6 +117,55 @@ func TestFormatECSServiceConfigNoLoadBalancers(t *testing.T) {
 	}
 }
 
+func TestFormatECSServiceDeploymentsCircuitBreaker(t *testing.T) {
+	s := &aws.ECSService{Name: "web", CircuitBreakerEnabled: true, CircuitBreakerRollback: true}
+
+	out := formatECSServiceDeployments(s, nil)
+
+	if !strings.Contains(out, "Circuit breaker: enabled (rollback enabled)") {
+		t.Errorf("formatECSServiceDeployments() missing enabled circuit breaker line, got:\n%s", out)
+	}
+}
+
+func TestFormatECSServiceDeploymentsCircuitBreakerDisabled(t *testing.T) {
+	s := &aws.ECSService{Name: "web"}
+
+	out := formatECSServiceDeployments(s, nil)
+
+	if !strings.Contains(out, "Circuit breaker: disabled") {
+		t.Errorf("formatECSServiceDeployments() missing disabled circuit breaker line, got:\n%s", out)
+	}
+}
+
+func TestFormatECSServiceDeploymentsCodeDeploy(t *testing.T) {
+	s := &aws.ECSService{Name: "web", DeploymentController: ecsCodeDeployControllerType}
+	created := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	cd := &aws.ECSCodeDeployStatus{
+		ApplicationName:      "AppECS-prod-web",
+		DeploymentGroupName:  "DgpECS-prod-web",
+		LastSuccessfulStatus: "Succeeded",
+		LastSuccessfulAt:     &created,
+	}
+
+	out := formatECSServiceDeployments(s, cd)
+
+	for _, want := range []string{"AppECS-prod-web", "DgpECS-prod-web", "Succeeded", "2026-07-01"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("formatECSServiceDeployments() missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestFormatECSServiceDeploymentsCodeDeployNotFound(t *testing.T) {
+	s := &aws.ECSService{Name: "web", DeploymentController: ecsCodeDeployControllerType}
+
+	out := formatECSServiceDeployments(s, nil)
+
+	if !strings.Contains(out, "no matching deployment group found") {
+		t.Errorf("formatECSServiceDeployments() should report missing CodeDeploy group, got:\n%s", out)
+	}
+}
+
 func TestFormatECSTaskConfig(t *testing.T) {
 	task := &aws.ECSTask{
 		ID: "abc123", Status: "RUNNING", ConsoleURL: "https://example/task",

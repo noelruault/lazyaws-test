@@ -69,6 +69,9 @@ type ECSService struct {
 	Events                     []ECSEvent
 	LoadBalancers              []ECSLoadBalancer
 	ConsoleURL                 string
+	DeploymentController       string // ECS, CODE_DEPLOY, or EXTERNAL
+	CircuitBreakerEnabled      bool
+	CircuitBreakerRollback     bool
 }
 
 // ECSPortMapping captures container port mappings.
@@ -327,6 +330,14 @@ func (c *Client) ListECSServices(ctx context.Context, clusterName string) ([]ECS
 				PendingCount:               svc.PendingCount,
 				LaunchType:                 string(svc.LaunchType),
 				HealthCheckGracePeriodSecs: getInt32Value(svc.HealthCheckGracePeriodSeconds),
+			}
+
+			if svc.DeploymentController != nil {
+				service.DeploymentController = string(svc.DeploymentController.Type)
+			}
+			if svc.DeploymentConfiguration != nil && svc.DeploymentConfiguration.DeploymentCircuitBreaker != nil {
+				service.CircuitBreakerEnabled = svc.DeploymentConfiguration.DeploymentCircuitBreaker.Enable
+				service.CircuitBreakerRollback = svc.DeploymentConfiguration.DeploymentCircuitBreaker.Rollback
 			}
 
 			// Deployments

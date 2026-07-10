@@ -363,31 +363,93 @@ func formatHealthReason(reason string) string {
 	return " (" + reason + ")"
 }
 
+// ecsCodeDeployControllerType is the AWS-defined DeploymentController.Type
+// value for services whose deployments are driven by CodeDeploy (blue/green),
+// as opposed to "ECS" (rolling) or "EXTERNAL".
+const ecsCodeDeployControllerType = "CODE_DEPLOY"
+
+// renderECSServiceDeployments formats the deployment table plus the circuit
+// breaker/rollback config (free, already on the ListECSServices-fetched
+// ECSService) and, only for CODE_DEPLOY-controlled services, one extra
+// gen-checked AWS lookup for the CodeDeploy application/deployment-group
+// driving the blue/green rollout.
 func (gui *Gui) renderECSServiceDeployments(row *ecsRow) tasks.TaskFunc {
-	return gui.NewSimpleRenderStringTask(func() string {
-		s := row.Service
-		if len(s.Deployments) == 0 {
-			return "no deployments\n"
+	s := row.Service
+	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
+		gen := gui.Gen
+
+		var cd *aws.ECSCodeDeployStatus
+		if s.DeploymentController == ecsCodeDeployControllerType {
+			fetchCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			cd, _ = gui.Client.GetECSCodeDeployStatus(fetchCtx, s.Cluster, s.Name)
+			cancel()
 		}
-		rows := make([][]string, len(s.Deployments))
-		for i, d := range s.Deployments {
-			created := "-"
-			if d.Created != nil {
-				created = d.Created.Format(time.RFC3339)
-			}
-			rows[i] = []string{
-				presentation.StatusCell(d.Status, presentation.StatusStyleIcon),
-				fmt.Sprintf("%d/%d desired", d.Running, d.Desired),
-				fmt.Sprintf("%d pending", d.Pending),
-				created,
-			}
+
+		if gen != gui.Gen {
+			return
 		}
-		table, err := utils.RenderTable(rows)
-		if err != nil {
-			return err.Error()
+		gui.RenderStringMain(formatECSServiceDeployments(s, cd))
+	}})
+}
+
+func formatECSServiceDeployments(s *aws.ECSService, cd *aws.ECSCodeDeployStatus) string {
+	out := ""
+	if s.DeploymentController != "" {
+		out += fmt.Sprintf("Controller: %s\n", s.DeploymentController)
+	}
+	if s.CircuitBreakerEnabled {
+		out += fmt.Sprintf("Circuit breaker: enabled (rollback %s)\n", enabledDisabled(s.CircuitBreakerRollback))
+	} else {
+		out += "Circuit breaker: disabled\n"
+	}
+	if cd != nil {
+		out += fmt.Sprintf("CodeDeploy: %s / %s\n", cd.ApplicationName, cd.DeploymentGroupName)
+		if cd.LastAttemptedStatus != "" {
+			out += fmt.Sprintf("  Last attempted: %s%s\n", cd.LastAttemptedStatus, formatDeployedAt(cd.LastAttemptedAt))
 		}
-		return table
-	})
+		if cd.LastSuccessfulStatus != "" {
+			out += fmt.Sprintf("  Last successful: %s%s\n", cd.LastSuccessfulStatus, formatDeployedAt(cd.LastSuccessfulAt))
+		}
+	} else if s.DeploymentController == ecsCodeDeployControllerType {
+		out += "CodeDeploy: no matching deployment group found\n"
+	}
+	out += "\n"
+
+	if len(s.Deployments) == 0 {
+		return out + "no deployments\n"
+	}
+	rows := make([][]string, len(s.Deployments))
+	for i, d := range s.Deployments {
+		created := "-"
+		if d.Created != nil {
+			created = d.Created.Format(time.RFC3339)
+		}
+		rows[i] = []string{
+			presentation.StatusCell(d.Status, presentation.StatusStyleIcon),
+			fmt.Sprintf("%d/%d desired", d.Running, d.Desired),
+			fmt.Sprintf("%d pending", d.Pending),
+			created,
+		}
+	}
+	table, err := utils.RenderTable(rows)
+	if err != nil {
+		return out + err.Error()
+	}
+	return out + table
+}
+
+func enabledDisabled(b bool) string {
+	if b {
+		return "enabled"
+	}
+	return "disabled"
+}
+
+func formatDeployedAt(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return " (" + t.Format(time.RFC3339) + ")"
 }
 
 func (gui *Gui) renderECSServiceEvents(row *ecsRow) tasks.TaskFunc {

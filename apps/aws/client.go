@@ -9,6 +9,7 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
+	"github.com/aws/aws-sdk-go-v2/service/codedeploy"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
@@ -37,6 +38,7 @@ type Client struct {
 	CloudWatch     *cloudwatch.Client
 	CloudWatchLogs *cloudwatchlogs.Client
 	ELBv2          *elasticloadbalancingv2.Client
+	CodeDeploy     *codedeploy.Client
 	STS            *sts.Client
 	Region         string
 	AccountID      string
@@ -55,6 +57,7 @@ func newClientFromConfig(cfg aws.Config) *Client {
 		CloudWatch:     cloudwatch.NewFromConfig(cfg),
 		CloudWatchLogs: cloudwatchlogs.NewFromConfig(cfg),
 		ELBv2:          elasticloadbalancingv2.NewFromConfig(cfg),
+		CodeDeploy:     codedeploy.NewFromConfig(cfg),
 		STS:            sts.NewFromConfig(cfg),
 		Region:         cfg.Region,
 	}
