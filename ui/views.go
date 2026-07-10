@@ -41,6 +41,18 @@ type viewNameMapping struct {
 	autoPosition bool
 }
 
+// autoPositionedViewNames lists the views that layout() (s2-gui-layout-arrangement)
+// sizes/positions every frame, in the order they should be laid out.
+func (gui *Gui) autoPositionedViewNames() []string {
+	names := make([]string, 0, len(gui.orderedViewNameMappings()))
+	for _, mapping := range gui.orderedViewNameMappings() {
+		if mapping.autoPosition {
+			names = append(names, mapping.name)
+		}
+	}
+	return names
+}
+
 func (gui *Gui) orderedViewNameMappings() []viewNameMapping {
 	return []viewNameMapping{
 		// first layer — no overlapping views, so intra-layer order is irrelevant

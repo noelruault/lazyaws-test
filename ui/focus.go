@@ -6,12 +6,20 @@ package ui
 import (
 	"github.com/jesseduffield/gocui"
 	"github.com/samber/lo"
+
+	"github.com/noelruault/lazyaws/ui/panels"
 )
 
-// sideViewNames returns the 7 side-panel view names, top to bottom.
-// ponytail: fixed list until setPanels (s2-gui-core-viewsb) populates gui.Panels; then s2-gui-layout-arrangement replaces this with the upstream dynamic version (allSidePanels filtered on !IsHidden) so nextView/previousView skip hidden panels.
+// sideViewNames returns the visible side-panel view names, top to bottom
+// (hidden panels excluded so nextView/previousView and the layout skip them).
 func (gui *Gui) sideViewNames() []string {
-	return []string{"profile", "ecs", "ec2", "s3", "eks", "ecr", "secrets"}
+	visibleSidePanels := lo.Filter(gui.allSidePanels(), func(panel panels.ISideListPanel, _ int) bool {
+		return !panel.IsHidden()
+	})
+
+	return lo.Map(visibleSidePanels, func(panel panels.ISideListPanel, _ int) string {
+		return panel.GetView().Name()
+	})
 }
 
 // popupViewNames returns the names of the popup views (drawn over everything, manually positioned).
