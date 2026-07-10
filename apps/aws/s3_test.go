@@ -1,8 +1,38 @@
 package aws
 
 import (
+	"errors"
 	"testing"
+
+	"github.com/aws/smithy-go"
 )
+
+// fakeAPIError implements smithy.APIError for isAPIErrorCode tests.
+type fakeAPIError struct{ code string }
+
+func (e *fakeAPIError) Error() string                 { return e.code }
+func (e *fakeAPIError) ErrorCode() string             { return e.code }
+func (e *fakeAPIError) ErrorMessage() string          { return e.code }
+func (e *fakeAPIError) ErrorFault() smithy.ErrorFault { return smithy.FaultUnknown }
+
+func TestIsAPIErrorCode(t *testing.T) {
+	if isAPIErrorCode(nil, "NoSuchBucketPolicy") {
+		t.Error("nil error should never match")
+	}
+	if isAPIErrorCode(errors.New("boom"), "NoSuchBucketPolicy") {
+		t.Error("plain error should never match")
+	}
+	if !isAPIErrorCode(&fakeAPIError{code: "NoSuchBucketPolicy"}, "NoSuchBucketPolicy") {
+		t.Error("matching API error code should match")
+	}
+	if isAPIErrorCode(&fakeAPIError{code: "AccessDenied"}, "NoSuchBucketPolicy") {
+		t.Error("different API error code should not match")
+	}
+	wrapped := errors.New("wrapped: " + (&fakeAPIError{code: "NoSuchPublicAccessBlockConfiguration"}).Error())
+	if isAPIErrorCode(wrapped, "NoSuchPublicAccessBlockConfiguration") {
+		t.Error("errors.As should not match a string-wrapped error, only a real chain")
+	}
+}
 
 func TestBucket(t *testing.T) {
 	// Test Bucket struct creation

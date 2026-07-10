@@ -1,0 +1,48 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/noelruault/lazyaws/apps/aws"
+)
+
+func TestFormatS3ConfigNilPublicAccessBlock(t *testing.T) {
+	out := formatS3Config("my-bucket", "Enabled", "eu-west-1", nil, "computing…")
+	if !strings.Contains(out, "Block Public Access:\nnot configured") {
+		t.Errorf("formatS3Config with nil PAB should report not configured, got: %q", out)
+	}
+	if !strings.Contains(out, "Size") || !strings.Contains(out, "computing…") {
+		t.Errorf("formatS3Config should include the size placeholder, got: %q", out)
+	}
+}
+
+func TestFormatS3ConfigWithPublicAccessBlock(t *testing.T) {
+	pab := &aws.PublicAccessBlock{BlockPublicAcls: true, IgnorePublicAcls: true, BlockPublicPolicy: false, RestrictPublicBuckets: false}
+	out := formatS3Config("my-bucket", "Disabled", "us-east-1", pab, "1.0 KiB (3 objects)")
+	if !strings.Contains(out, "Block public ACLs: true") {
+		t.Errorf("formatS3Config should surface BlockPublicAcls, got: %q", out)
+	}
+	if !strings.Contains(out, "Block public policy: false") {
+		t.Errorf("formatS3Config should surface BlockPublicPolicy, got: %q", out)
+	}
+}
+
+func TestFormatS3PolicyEmpty(t *testing.T) {
+	if got := formatS3Policy(""); got != "no policy\n" {
+		t.Errorf("formatS3Policy(\"\") = %q, want no-policy message", got)
+	}
+}
+
+func TestFormatS3PolicyPrettyPrints(t *testing.T) {
+	got := formatS3Policy(`{"Version":"2012-10-17","Statement":[]}`)
+	if !strings.Contains(got, "\"Version\": \"2012-10-17\"") {
+		t.Errorf("formatS3Policy should pretty-print JSON, got: %q", got)
+	}
+}
+
+func TestFormatS3PolicyInvalidJSONFallsBack(t *testing.T) {
+	if got := formatS3Policy("not json"); got != "not json\n" {
+		t.Errorf("formatS3Policy should fall back to raw text on invalid JSON, got: %q", got)
+	}
+}

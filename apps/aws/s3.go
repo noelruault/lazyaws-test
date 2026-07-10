@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,7 +13,16 @@ import (
 	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 )
+
+// isAPIErrorCode reports whether err is an AWS API error with the given code
+// (e.g. "NoSuchBucketPolicy", "NoSuchPublicAccessBlockConfiguration") — these
+// arrive as generic smithy errors, not distinct Go types.
+func isAPIErrorCode(err error, code string) bool {
+	var apiErr smithy.APIError
+	return errors.As(err, &apiErr) && apiErr.ErrorCode() == code
+}
 
 // Bucket represents an S3 bucket with relevant information
 type Bucket struct {
@@ -482,7 +492,9 @@ func (c *Client) DeleteBucket(ctx context.Context, bucketName string) error {
 	return nil
 }
 
-// GetBucketPolicy retrieves the bucket policy
+// GetBucketPolicy retrieves the bucket policy. Returns "" (not an error) when
+// the bucket has no policy attached — S3 reports that as a NoSuchBucketPolicy
+// API error rather than an empty success response.
 func (c *Client) GetBucketPolicy(ctx context.Context, bucketName string) (string, error) {
 	input := &s3.GetBucketPolicyInput{
 		Bucket: &bucketName,
@@ -490,6 +502,9 @@ func (c *Client) GetBucketPolicy(ctx context.Context, bucketName string) (string
 
 	result, err := c.S3.GetBucketPolicy(ctx, input)
 	if err != nil {
+		if isAPIErrorCode(err, "NoSuchBucketPolicy") {
+			return "", nil
+		}
 		return "", fmt.Errorf("failed to get bucket policy: %w", err)
 	}
 
@@ -498,6 +513,43 @@ func (c *Client) GetBucketPolicy(ctx context.Context, bucketName string) (string
 	}
 
 	return *result.Policy, nil
+}
+
+// PublicAccessBlock is a bucket's Block Public Access settings (the 4 flags
+// AWS console shows as the top security check on a bucket).
+type PublicAccessBlock struct {
+	BlockPublicAcls       bool
+	IgnorePublicAcls      bool
+	BlockPublicPolicy     bool
+	RestrictPublicBuckets bool
+}
+
+// GetBucketPublicAccessBlock retrieves a bucket's Block Public Access flags.
+// Returns nil (not an error) when the bucket has no block configuration set —
+// S3 reports that as a NoSuchPublicAccessBlockConfiguration API error.
+func (c *Client) GetBucketPublicAccessBlock(ctx context.Context, bucketName string) (*PublicAccessBlock, error) {
+	input := &s3.GetPublicAccessBlockInput{
+		Bucket: &bucketName,
+	}
+
+	result, err := c.S3.GetPublicAccessBlock(ctx, input)
+	if err != nil {
+		if isAPIErrorCode(err, "NoSuchPublicAccessBlockConfiguration") {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get bucket public access block: %w", err)
+	}
+	if result.PublicAccessBlockConfiguration == nil {
+		return nil, nil
+	}
+
+	cfg := result.PublicAccessBlockConfiguration
+	return &PublicAccessBlock{
+		BlockPublicAcls:       getBool(cfg.BlockPublicAcls),
+		IgnorePublicAcls:      getBool(cfg.IgnorePublicAcls),
+		BlockPublicPolicy:     getBool(cfg.BlockPublicPolicy),
+		RestrictPublicBuckets: getBool(cfg.RestrictPublicBuckets),
+	}, nil
 }
 
 // GetBucketVersioning retrieves the versioning configuration

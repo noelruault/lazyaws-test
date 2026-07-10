@@ -242,6 +242,9 @@ func (gui *Gui) Run() error {
 	go func() {
 		_ = gui.loadEC2List()
 	}()
+	go func() {
+		_ = gui.loadS3List()
+	}()
 
 	err = g.MainLoop()
 	if err == gocui.ErrQuit {
@@ -251,12 +254,13 @@ func (gui *Gui) Run() error {
 }
 
 // setPanels wires up gui.Panels from the panel constructors that exist today.
-// Grows as later panels (S3/EKS/ECR/Secrets at s5) land.
+// Grows as later panels (EKS/ECR/Secrets at s5) land.
 func (gui *Gui) setPanels() {
 	gui.Panels = Panels{
 		Profile: gui.getProfilePanel(),
 		ECS:     gui.getECSPanel(),
 		EC2:     gui.getEC2Panel(),
+		S3:      gui.getS3Panel(),
 		Menu:    gui.getMenuPanel(),
 	}
 }

@@ -1,0 +1,177 @@
+// s3_panel.go — the S3 side panel (contract §2.12 core scope). Flat list, no
+// drill levels — follows ec2_panel.go's shape. Objects tab (prefix drill,
+// download, versions/restore, presigned URL) is the mechanism-needing half,
+// split out to s5-s3-panelb.
+package ui
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/noelruault/lazyaws/apps/aws"
+	"github.com/noelruault/lazyaws/ui/panels"
+	"github.com/noelruault/lazyaws/ui/presentation"
+	"github.com/noelruault/lazyaws/ui/tasks"
+	"github.com/noelruault/lazyaws/ui/utils"
+)
+
+func (gui *Gui) getS3Panel() *panels.SideListPanel[*aws.Bucket] {
+	return &panels.SideListPanel[*aws.Bucket]{
+		ContextState: &panels.ContextState[*aws.Bucket]{
+			GetMainTabs: func() []panels.MainTab[*aws.Bucket] {
+				return []panels.MainTab[*aws.Bucket]{
+					{Key: "config", Title: "Config", Render: gui.renderS3Config},
+					{Key: "policy", Title: "Policy", Render: gui.renderS3Policy},
+				}
+			},
+			GetItemContextCacheKey: func(b *aws.Bucket) string {
+				return "s3-" + b.Name
+			},
+		},
+
+		ListPanel: panels.ListPanel[*aws.Bucket]{
+			List: panels.NewFilteredList[*aws.Bucket](),
+			View: gui.Views.S3,
+		},
+		NoItemsMessage: "no S3 buckets found",
+		Gui:            gui.intoInterface(),
+
+		Sort: func(a, b *aws.Bucket) bool {
+			return a.Name < b.Name
+		},
+		GetTableCells: func(b *aws.Bucket) []string {
+			return presentation.GetBucketDisplayStrings(b)
+		},
+	}
+}
+
+// loadS3List fetches buckets off the UI thread (WithWaitingStatus), dropping
+// the result if a profile switch superseded it (gui.Gen check) while the AWS
+// call was in flight. Mirrors loadEC2List.
+func (gui *Gui) loadS3List() error {
+	if gui.Client == nil {
+		return nil
+	}
+
+	gen := gui.Gen
+
+	return gui.WithWaitingStatus("loading s3", func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+
+		buckets, err := gui.Client.ListBuckets(ctx)
+		if err != nil {
+			return err
+		}
+		if gen != gui.Gen {
+			return nil
+		}
+
+		rows := make([]*aws.Bucket, len(buckets))
+		for i := range buckets {
+			rows[i] = &buckets[i]
+		}
+		gui.Panels.S3.SetItems(rows)
+		return gui.Panels.S3.RerenderList()
+	})
+}
+
+// renderS3Config fetches versioning, region, and Block Public Access
+// immediately, then renders again once GetBucketSize (a full object listing,
+// slow on large buckets) completes — a "computing…" placeholder covers the
+// gap. Every stage is gen-checked so a profile switch drops stale results.
+func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
+	name := bucket.Name
+	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
+		gen := gui.Gen
+		fetchCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+
+		versioning, err := gui.Client.GetBucketVersioning(fetchCtx, name)
+		if gen != gui.Gen {
+			return
+		}
+		if err != nil {
+			gui.RenderStringMain("error loading bucket config: " + err.Error())
+			return
+		}
+
+		// Region and Block Public Access are best-effort: an error here
+		// shouldn't blank out the versioning info we already have.
+		region, regionErr := gui.Client.GetBucketRegion(fetchCtx, name)
+		if regionErr != nil {
+			region = "unknown"
+		}
+		pab, _ := gui.Client.GetBucketPublicAccessBlock(fetchCtx, name)
+		if gen != gui.Gen {
+			return
+		}
+		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, "computing…"))
+
+		sizeCtx, sizeCancel := context.WithTimeout(ctx, 60*time.Second)
+		defer sizeCancel()
+		size, count, sizeErr := gui.Client.GetBucketSize(sizeCtx, name)
+		if gen != gui.Gen {
+			return
+		}
+		sizeStr := "unknown"
+		if sizeErr == nil {
+			sizeStr = fmt.Sprintf("%s (%d objects)", formatByteCount(float64(size)), count)
+		}
+		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, sizeStr))
+	}})
+}
+
+func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock, size string) string {
+	out := utils.FormatMap(0, map[string]string{
+		"Name":       name,
+		"Region":     region,
+		"Versioning": versioning,
+		"Size":       size,
+	})
+
+	out += "\nBlock Public Access:\n"
+	if pab == nil {
+		out += "not configured\n"
+	} else {
+		out += fmt.Sprintf("  Block public ACLs: %v\n  Ignore public ACLs: %v\n  Block public policy: %v\n  Restrict public buckets: %v\n",
+			pab.BlockPublicAcls, pab.IgnorePublicAcls, pab.BlockPublicPolicy, pab.RestrictPublicBuckets)
+	}
+
+	return out
+}
+
+// renderS3Policy fetches the bucket policy and pretty-prints it.
+func (gui *Gui) renderS3Policy(bucket *aws.Bucket) tasks.TaskFunc {
+	name := bucket.Name
+	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
+		gen := gui.Gen
+		fetchCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+
+		policy, err := gui.Client.GetBucketPolicy(fetchCtx, name)
+		if gen != gui.Gen {
+			return
+		}
+		if err != nil {
+			gui.RenderStringMain("error loading bucket policy: " + err.Error())
+			return
+		}
+		gui.RenderStringMain(formatS3Policy(policy))
+	}})
+}
+
+func formatS3Policy(policy string) string {
+	if policy == "" {
+		return "no policy\n"
+	}
+
+	var buf bytes.Buffer
+	if err := json.Indent(&buf, []byte(policy), "", "  "); err != nil {
+		return policy + "\n"
+	}
+	return buf.String() + "\n"
+}
