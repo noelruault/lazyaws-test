@@ -183,6 +183,7 @@ func (gui *Gui) GetInitialKeybindings() []*Binding {
 		&Binding{ViewName: "ecr", Key: 'm', Handler: gui.handleECRActionsMenu, Description: "actions menu"},
 		&Binding{ViewName: "secrets", Key: 'm', Handler: gui.handleSecretsActionsMenu, Description: "actions menu"},
 		&Binding{ViewName: "secrets", Key: 'v', Handler: gui.handleSecretsToggleReveal, Description: "reveal/mask value"},
+		&Binding{ViewName: "secrets", Key: 'd', Handler: gui.handleSecretsToggleDeleted, Description: "toggle deleted secrets"},
 	)
 
 	for _, panel := range gui.allSidePanels() {

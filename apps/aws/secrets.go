@@ -45,7 +45,7 @@ type SecretDetails struct {
 	ResourcePolicy string
 }
 
-func (c *Client) ListSecrets(ctx context.Context) ([]SecretSummary, error) {
+func (c *Client) ListSecrets(ctx context.Context, includeDeleted bool) ([]SecretSummary, error) {
 	if c.Secrets == nil {
 		return nil, fmt.Errorf("Secrets Manager client not initialized")
 	}
@@ -58,7 +58,10 @@ func (c *Client) ListSecrets(ctx context.Context) ([]SecretSummary, error) {
 	var items []SecretSummary
 	var nextToken *string
 	for {
-		out, err := c.Secrets.ListSecrets(ctx, &secretsmanager.ListSecretsInput{NextToken: nextToken})
+		out, err := c.Secrets.ListSecrets(ctx, &secretsmanager.ListSecretsInput{
+			NextToken:              nextToken,
+			IncludePlannedDeletion: aws.Bool(includeDeleted),
+		})
 		if err != nil {
 			return nil, err
 		}

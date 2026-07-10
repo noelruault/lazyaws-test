@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jesseduffield/gocui"
+
 	"github.com/noelruault/lazyaws/apps/aws"
 	"github.com/noelruault/lazyaws/ui/panels"
 	"github.com/noelruault/lazyaws/ui/presentation"
@@ -101,7 +103,7 @@ func (gui *Gui) loadSecretsList() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 
-		secrets, err := gui.Client.ListSecrets(ctx)
+		secrets, err := gui.Client.ListSecrets(ctx, gui.secretsShowDeleted)
 		if err != nil {
 			return err
 		}
@@ -116,6 +118,13 @@ func (gui *Gui) loadSecretsList() error {
 		gui.Panels.Secrets.SetItems(rows)
 		return gui.Panels.Secrets.RerenderList()
 	})
+}
+
+// handleSecretsToggleDeleted toggles the display of deleted/scheduled-for-deletion secrets
+// and reloads the secrets list.
+func (gui *Gui) handleSecretsToggleDeleted(g *gocui.Gui, v *gocui.View) error {
+	gui.secretsShowDeleted = !gui.secretsShowDeleted
+	return gui.loadSecretsList()
 }
 
 // renderSecretsConfig fetches metadata, rotation, versions, replication,

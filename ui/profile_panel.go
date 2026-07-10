@@ -142,6 +142,7 @@ func (gui *Gui) resetDependentPanelState() {
 		gui.Panels.Secrets.SetItems(nil)
 	}
 	gui.secretsReveal = secretsRevealState{}
+	gui.secretsShowDeleted = false
 }
 
 func (gui *Gui) renderProfileCredentials(profile string) tasks.TaskFunc {

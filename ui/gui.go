@@ -59,6 +59,9 @@ type Gui struct {
 
 	// secretsReveal is the Secrets panel's Value-tab lazy-reveal flag (which secret, if any, is currently unmasked).
 	secretsReveal secretsRevealState
+
+	// secretsShowDeleted toggles whether to list deleted/scheduled-for-deletion secrets.
+	secretsShowDeleted bool
 }
 
 // Panels holds one SideListPanel per side view, plus the menu popup.

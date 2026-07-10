@@ -21,7 +21,7 @@ func TestSecretsMutationsGuardNilClient(t *testing.T) {
 	if _, err := c.GetSecretDetails(ctx, "db-password"); err == nil {
 		t.Error("GetSecretDetails() with nil Secrets client should error")
 	}
-	if _, err := c.ListSecrets(ctx); err == nil {
+	if _, err := c.ListSecrets(ctx, false); err == nil {
 		t.Error("ListSecrets() with nil Secrets client should error")
 	}
 }
