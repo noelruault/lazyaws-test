@@ -38,6 +38,7 @@ func (gui *Gui) handleEC2ActionsMenu(g *gocui.Gui, v *gocui.View) error {
 		{Label: "Change instance type", OnPress: func() error { return gui.handleEC2ChangeInstanceType(inst) }},
 		{Label: "Create image", OnPress: func() error { return gui.handleEC2CreateImage(inst) }},
 		{Label: "Create snapshot", OnPress: func() error { return gui.handleEC2CreateSnapshot(inst) }},
+		{Label: "Manage Elastic IPs", OnPress: func() error { return gui.handleEC2ManageEIPs(inst) }},
 		{Label: "Toggle termination protection", OnPress: func() error { return gui.handleEC2ToggleTerminationProtection(inst) }},
 	}
 
@@ -171,4 +172,61 @@ func (gui *Gui) createEC2VolumeSnapshot(device aws.BlockDevice) error {
 		_, err := gui.Client.CreateVolumeSnapshot(ctx, device.VolumeID, "lazyaws snapshot of "+device.DeviceName)
 		return err
 	})
+}
+
+// handleEC2ManageEIPs fetches the current EIPs for the instance and shows
+// options to disassociate existing ones.
+func (gui *Gui) handleEC2ManageEIPs(inst *aws.Instance) error {
+	return gui.WithWaitingStatus("fetching elastic IPs", func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+
+		details, err := gui.Client.GetInstanceDetails(ctx, inst.ID)
+		if err != nil {
+			return err
+		}
+
+		gui.g.Update(func(g *gocui.Gui) error {
+			items := []*types.MenuItem{
+				{Label: "Associate EIP", OnPress: func() error { return gui.handleEC2AssociateEIP(inst) }},
+			}
+
+			for _, eip := range details.ElasticIPs {
+				eipCopy := eip
+				items = append(items, &types.MenuItem{
+					Label:   fmt.Sprintf("Disassociate %s", eipCopy.PublicIP),
+					OnPress: func() error { return gui.handleEC2DisassociateEIP(eipCopy) },
+				})
+			}
+
+			return gui.Menu(CreateMenuOptions{Title: "Manage Elastic IPs", Items: items})
+		})
+		return nil
+	})
+}
+
+// handleEC2AssociateEIP prompts for an allocation ID and associates it to the instance.
+func (gui *Gui) handleEC2AssociateEIP(inst *aws.Instance) error {
+	return gui.createPromptPanel("Allocation ID of EIP to associate", func(g *gocui.Gui, v *gocui.View) error {
+		allocID := gui.trimmedContent(v)
+		if allocID == "" {
+			return nil
+		}
+		return gui.WithWaitingStatus("associating EIP", func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			return gui.Client.AssociateElasticIP(ctx, inst.ID, allocID)
+		})
+	})
+}
+
+// handleEC2DisassociateEIP disassociates an EIP from its association.
+func (gui *Gui) handleEC2DisassociateEIP(eip aws.ElasticIP) error {
+	return gui.createConfirmationPanel("Disassociate EIP", fmt.Sprintf("Remove %s from this instance?", eip.PublicIP), func(g *gocui.Gui, v *gocui.View) error {
+		return gui.WithWaitingStatus("disassociating EIP", func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			return gui.Client.DisassociateElasticIP(ctx, eip.AssociationID)
+		})
+	}, nil)
 }

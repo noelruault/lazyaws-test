@@ -154,6 +154,14 @@ func formatEC2Config(d *aws.InstanceDetails, asg *aws.ASGMembership) string {
 		out += fmt.Sprintf("  %s (desired %d, min %d, max %d)\n", asg.GroupName, asg.Desired, asg.Min, asg.Max)
 	}
 
+	out += "\nElastic IPs:\n"
+	if len(d.ElasticIPs) == 0 {
+		out += "none\n"
+	}
+	for _, eip := range d.ElasticIPs {
+		out += fmt.Sprintf("  %s (assoc:%s, ni:%s)\n", eip.PublicIP, orNone(eip.AssociationID), orNone(eip.NetworkIF))
+	}
+
 	return out
 }
 

@@ -28,6 +28,15 @@ type Tag struct {
 	Value string
 }
 
+// ElasticIP represents an Elastic IP address associated with an instance
+type ElasticIP struct {
+	PublicIP      string
+	AllocationID  string
+	AssociationID string
+	NetworkIF     string
+	PrivateIP     string
+}
+
 // InstanceDetails contains comprehensive EC2 instance information
 type InstanceDetails struct {
 	Instance           // Embed basic instance info
@@ -44,6 +53,7 @@ type InstanceDetails struct {
 	BlockDevices       []BlockDevice
 	NetworkInterfaces  []NetworkInterface
 	InstanceTypeInfo   *InstanceTypeInfo
+	ElasticIPs         []ElasticIP
 }
 
 // InstanceTypeInfo contains specifications for an instance type
@@ -275,6 +285,13 @@ func (c *Client) GetInstanceDetails(ctx context.Context, instanceID string) (*In
 		details.InstanceTypeInfo = typeInfo
 	}
 	// If error fetching type info, just continue without it
+
+	// Get Elastic IPs
+	eips, err := c.DescribeInstanceAddresses(ctx, instanceID)
+	if err == nil {
+		details.ElasticIPs = eips
+	}
+	// If error fetching EIPs, just continue without them
 
 	return details, nil
 }
@@ -598,4 +615,51 @@ func (c *Client) CreateVolumeSnapshot(ctx context.Context, volumeID, description
 		return "", fmt.Errorf("failed to create snapshot: %w", err)
 	}
 	return getString(result.SnapshotId), nil
+}
+
+// DescribeInstanceAddresses returns Elastic IPs associated with an instance.
+func (c *Client) DescribeInstanceAddresses(ctx context.Context, instanceID string) ([]ElasticIP, error) {
+	result, err := c.EC2.DescribeAddresses(ctx, &ec2.DescribeAddressesInput{
+		Filters: []types.Filter{
+			{Name: &[]string{"instance-id"}[0], Values: []string{instanceID}},
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to describe addresses: %w", err)
+	}
+
+	eips := make([]ElasticIP, len(result.Addresses))
+	for i, addr := range result.Addresses {
+		eips[i] = ElasticIP{
+			PublicIP:      getString(addr.PublicIp),
+			AllocationID:  getString(addr.AllocationId),
+			AssociationID: getString(addr.AssociationId),
+			NetworkIF:     getString(addr.NetworkInterfaceId),
+			PrivateIP:     getString(addr.PrivateIpAddress),
+		}
+	}
+	return eips, nil
+}
+
+// AssociateElasticIP associates an Elastic IP allocation with an instance.
+func (c *Client) AssociateElasticIP(ctx context.Context, instanceID, allocationID string) error {
+	_, err := c.EC2.AssociateAddress(ctx, &ec2.AssociateAddressInput{
+		InstanceId:   &instanceID,
+		AllocationId: &allocationID,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to associate elastic IP: %w", err)
+	}
+	return nil
+}
+
+// DisassociateElasticIP removes an Elastic IP association by association ID.
+func (c *Client) DisassociateElasticIP(ctx context.Context, associationID string) error {
+	_, err := c.EC2.DisassociateAddress(ctx, &ec2.DisassociateAddressInput{
+		AssociationId: &associationID,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to disassociate elastic IP: %w", err)
+	}
+	return nil
 }
