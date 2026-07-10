@@ -36,6 +36,7 @@ func (gui *Gui) handleEC2ActionsMenu(g *gocui.Gui, v *gocui.View) error {
 			},
 		},
 		{Label: "Change instance type", OnPress: func() error { return gui.handleEC2ChangeInstanceType(inst) }},
+		{Label: "Create image", OnPress: func() error { return gui.handleEC2CreateImage(inst) }},
 		{Label: "Toggle termination protection", OnPress: func() error { return gui.handleEC2ToggleTerminationProtection(inst) }},
 	}
 
@@ -92,5 +93,22 @@ func (gui *Gui) handleEC2ToggleTerminationProtection(inst *aws.Instance) error {
 			return err
 		}
 		return gui.Client.SetInstanceTerminationProtection(ctx, inst.ID, !enabled)
+	})
+}
+
+// handleEC2CreateImage prompts for an image name, then creates an AMI from the
+// selected instance off the UI thread via WithWaitingStatus.
+func (gui *Gui) handleEC2CreateImage(inst *aws.Instance) error {
+	return gui.createPromptPanel(fmt.Sprintf("Image name for %s", inst.ID), func(g *gocui.Gui, v *gocui.View) error {
+		imageName := gui.trimmedContent(v)
+		if imageName == "" {
+			return nil
+		}
+		return gui.WithWaitingStatus("creating image", func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer cancel()
+			_, err := gui.Client.CreateImageFromInstance(ctx, inst.ID, imageName)
+			return err
+		})
 	})
 }

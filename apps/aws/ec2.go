@@ -522,3 +522,19 @@ func (c *Client) GetInstanceTypeInfo(ctx context.Context, instanceType string) (
 
 	return info, nil
 }
+
+// CreateImageFromInstance creates an AMI from the specified instance
+func (c *Client) CreateImageFromInstance(ctx context.Context, instanceID, imageName string) (string, error) {
+	input := &ec2.CreateImageInput{
+		InstanceId: &instanceID,
+		Name:       &imageName,
+		NoReboot:   &[]bool{true}[0], // don't reboot the instance while creating the AMI
+	}
+
+	result, err := c.EC2.CreateImage(ctx, input)
+	if err != nil {
+		return "", fmt.Errorf("failed to create image: %w", err)
+	}
+
+	return getString(result.ImageId), nil
+}
