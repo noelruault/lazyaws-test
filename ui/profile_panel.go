@@ -4,9 +4,11 @@
 package ui
 
 import (
+	"bufio"
 	"context"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -206,4 +208,42 @@ func readAWSConfigSection(profile string) string {
 		return "no config section found for profile " + profile
 	}
 	return strings.Join(section, "\n")
+}
+
+// listAWSProfiles returns the sorted, deduplicated profile names found as
+// section headers in ~/.aws/config (both "[name]" and "[profile name]" forms).
+func listAWSProfiles() []string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	f, err := os.Open(filepath.Join(home, ".aws", "config"))
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+
+	seen := map[string]bool{}
+	var profiles []string
+
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if !strings.HasPrefix(line, "[") || !strings.HasSuffix(line, "]") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "[")
+		line = strings.TrimSuffix(line, "]")
+		line = strings.TrimSpace(strings.TrimPrefix(line, "profile "))
+		if line == "" || seen[line] {
+			continue
+		}
+		seen[line] = true
+		profiles = append(profiles, line)
+	}
+	if err := scanner.Err(); err != nil {
+		return profiles
+	}
+	sort.Strings(profiles)
+	return profiles
 }
