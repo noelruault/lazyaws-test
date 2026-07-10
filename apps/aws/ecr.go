@@ -53,12 +53,39 @@ type ECRScanFinding struct {
 
 // ECRScanResult captures scan status and findings.
 type ECRScanResult struct {
-	Status        string
-	Description   string
-	CompletedAt   *time.Time
-	DBUpdatedAt   *time.Time
-	SeverityCount map[string]int32
-	Findings      []ECRScanFinding
+	Status           string
+	Description      string
+	CompletedAt      *time.Time
+	DBUpdatedAt      *time.Time
+	SeverityCount    map[string]int32
+	Findings         []ECRScanFinding
+	EnhancedFindings []ECREnhancedFinding
+}
+
+// ECREnhancedFinding is an Amazon Inspector v2 finding attached to an
+// enhanced-scanned image — typed CVSS score, fix availability, and
+// vulnerable-package file paths, unlike the legacy Attributes-map findings
+// basic scanning returns.
+type ECREnhancedFinding struct {
+	Title              string
+	Severity           string
+	CVSSScore          float64
+	FixAvailable       string // YES, NO, PARTIAL, or "" (unknown)
+	VulnerablePackages []string
+}
+
+// ECRLifecyclePolicyPreviewImage is one image the previewed policy would act on.
+type ECRLifecyclePolicyPreviewImage struct {
+	Tags   []string
+	Digest string
+	Action string
+}
+
+// ECRLifecyclePolicyPreview is the result of a dry-run lifecycle policy check.
+type ECRLifecyclePolicyPreview struct {
+	Status             string
+	ExpiringImageCount int32
+	ExpiringImages     []ECRLifecyclePolicyPreviewImage
 }
 
 // ListECRRepositoriesDetailed returns repository metadata with optional policy/lifecycle data.
@@ -313,9 +340,154 @@ func (c *Client) GetECRImageScan(ctx context.Context, repoName, digest string) (
 			}
 			res.Findings = append(res.Findings, fd)
 		}
+
+		enhanced := out.ImageScanFindings.EnhancedFindings
+		if len(enhanced) > 10 {
+			enhanced = enhanced[:10]
+		}
+		for _, ef := range enhanced {
+			finding := ECREnhancedFinding{
+				Title:        getString(ef.Title),
+				Severity:     getString(ef.Severity),
+				FixAvailable: getString(ef.FixAvailable),
+				CVSSScore:    ef.Score,
+			}
+			if ef.PackageVulnerabilityDetails != nil {
+				if len(ef.PackageVulnerabilityDetails.Cvss) > 0 {
+					finding.CVSSScore = ef.PackageVulnerabilityDetails.Cvss[0].BaseScore
+				}
+				for _, pkg := range ef.PackageVulnerabilityDetails.VulnerablePackages {
+					name := getString(pkg.Name)
+					if path := getString(pkg.FilePath); path != "" {
+						name = fmt.Sprintf("%s (%s)", name, path)
+					}
+					finding.VulnerablePackages = append(finding.VulnerablePackages, name)
+				}
+			}
+			res.EnhancedFindings = append(res.EnhancedFindings, finding)
+		}
 	}
 
 	return res, nil
+}
+
+// PreviewLifecyclePolicy runs ECR's async dry-run lifecycle policy check: start
+// the preview job, then poll until it leaves IN_PROGRESS. Passing an empty
+// policyText previews the repository's currently saved policy. Mutates nothing.
+func (c *Client) PreviewLifecyclePolicy(ctx context.Context, repoName, policyText string) (*ECRLifecyclePolicyPreview, error) {
+	if c.ECR == nil {
+		return nil, fmt.Errorf("ECR client not initialized")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+	}
+
+	startInput := &ecr.StartLifecyclePolicyPreviewInput{RepositoryName: aws.String(repoName)}
+	if policyText != "" {
+		startInput.LifecyclePolicyText = aws.String(policyText)
+	}
+	if _, err := c.ECR.StartLifecyclePolicyPreview(ctx, startInput); err != nil {
+		return nil, fmt.Errorf("start lifecycle policy preview: %w", err)
+	}
+
+	var out *ecr.GetLifecyclePolicyPreviewOutput
+	for {
+		var err error
+		out, err = c.ECR.GetLifecyclePolicyPreview(ctx, &ecr.GetLifecyclePolicyPreviewInput{RepositoryName: aws.String(repoName)})
+		if err != nil {
+			return nil, fmt.Errorf("get lifecycle policy preview: %w", err)
+		}
+		if out.Status != ecrTypes.LifecyclePolicyPreviewStatusInProgress {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+
+	result := &ECRLifecyclePolicyPreview{Status: string(out.Status)}
+	if out.Summary != nil && out.Summary.ExpiringImageTotalCount != nil {
+		result.ExpiringImageCount = *out.Summary.ExpiringImageTotalCount
+	}
+	for _, r := range out.PreviewResults {
+		if r.Action == nil || r.Action.Type != ecrTypes.ImageActionTypeExpire {
+			continue
+		}
+		result.ExpiringImages = append(result.ExpiringImages, ECRLifecyclePolicyPreviewImage{
+			Tags:   r.ImageTags,
+			Digest: getString(r.ImageDigest),
+			Action: string(r.Action.Type),
+		})
+	}
+	return result, nil
+}
+
+// PutECRLifecyclePolicy creates or replaces the repository's lifecycle policy.
+func (c *Client) PutECRLifecyclePolicy(ctx context.Context, repoName, policyText string) error {
+	if c.ECR == nil {
+		return fmt.Errorf("ECR client not initialized")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+	_, err := c.ECR.PutLifecyclePolicy(ctx, &ecr.PutLifecyclePolicyInput{
+		RepositoryName:      aws.String(repoName),
+		LifecyclePolicyText: aws.String(policyText),
+	})
+	if err != nil {
+		return fmt.Errorf("put lifecycle policy: %w", err)
+	}
+	return nil
+}
+
+// DeleteECRRepository deletes a repository. Force must be true if the
+// repository still holds images (AWS refuses non-empty deletes otherwise).
+func (c *Client) DeleteECRRepository(ctx context.Context, repoName string, force bool) error {
+	if c.ECR == nil {
+		return fmt.Errorf("ECR client not initialized")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+	_, err := c.ECR.DeleteRepository(ctx, &ecr.DeleteRepositoryInput{
+		RepositoryName: aws.String(repoName),
+		Force:          force,
+	})
+	if err != nil {
+		return fmt.Errorf("delete repository: %w", err)
+	}
+	return nil
+}
+
+// DeleteECRImage deletes a single image by digest.
+func (c *Client) DeleteECRImage(ctx context.Context, repoName, digest string) error {
+	if c.ECR == nil {
+		return fmt.Errorf("ECR client not initialized")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+	out, err := c.ECR.BatchDeleteImage(ctx, &ecr.BatchDeleteImageInput{
+		RepositoryName: aws.String(repoName),
+		ImageIds:       []ecrTypes.ImageIdentifier{{ImageDigest: aws.String(digest)}},
+	})
+	if err != nil {
+		return fmt.Errorf("delete image: %w", err)
+	}
+	if len(out.Failures) > 0 {
+		return fmt.Errorf("delete image failed: %s", getString(out.Failures[0].FailureReason))
+	}
+	return nil
 }
 
 func getInt64Value(v *int64) int64 {
