@@ -6,9 +6,11 @@ package ui
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strconv"
 	"time"
 
+	"github.com/fatih/color"
 	"github.com/jesseduffield/gocui"
 
 	"github.com/noelruault/lazyaws/apps/aws"
@@ -87,8 +89,25 @@ func (gui *Gui) getECSPanel() *panels.SideListPanel[*ecsRow] {
 	return &panels.SideListPanel[*ecsRow]{
 		ContextState: &panels.ContextState[*ecsRow]{
 			GetMainTabs: func() []panels.MainTab[*ecsRow] {
-				return []panels.MainTab[*ecsRow]{
-					{Key: "config", Title: "Config", Render: gui.renderECSConfig},
+				// Every row at the current drill level shares one Kind, so the
+				// drill level (not the individual item, unavailable here) picks the tab set.
+				switch gui.ecsDrill.level {
+				case ecsLevelServices:
+					return []panels.MainTab[*ecsRow]{
+						{Key: "config", Title: "Config", Render: gui.renderECSServiceConfig},
+						{Key: "deployments", Title: "Deployments", Render: gui.renderECSServiceDeployments},
+						{Key: "events", Title: "Events", Render: gui.renderECSServiceEvents},
+					}
+				case ecsLevelTasks:
+					return []panels.MainTab[*ecsRow]{
+						{Key: "config", Title: "Config", Render: gui.renderECSTaskConfig},
+						{Key: "logs", Title: "Logs", Render: gui.renderECSTaskLogs},
+					}
+				default: // clusters
+					return []panels.MainTab[*ecsRow]{
+						{Key: "config", Title: "Config", Render: gui.renderECSClusterConfig},
+						{Key: "tags", Title: "Tags", Render: gui.renderECSClusterTags},
+					}
 				}
 			},
 			GetItemContextCacheKey: func(row *ecsRow) string {
@@ -105,50 +124,275 @@ func (gui *Gui) getECSPanel() *panels.SideListPanel[*ecsRow] {
 
 		Sort: func(a, b *ecsRow) bool { return a.name() < b.name() },
 		GetTableCells: func(row *ecsRow) []string {
-			return []string{presentation.StatusCell(row.status(), presentation.StatusStyleIcon), row.name()}
+			switch row.Kind {
+			case ecsRowKindService:
+				return presentation.GetECSServiceDisplayStrings(row.Service)
+			case ecsRowKindTask:
+				return presentation.GetECSTaskDisplayStrings(row.Task)
+			default:
+				return presentation.GetECSClusterDisplayStrings(row.Cluster)
+			}
 		},
 	}
 }
 
-// renderECSConfig is the MINIMAL Config tab: FormatMap of fields already fetched
-// by the list load, no extra AWS calls. Full per-kind tabs (Deployments, Events,
-// Logs, Tags) land in s3-ecs-panel-drillb.
-func (gui *Gui) renderECSConfig(row *ecsRow) tasks.TaskFunc {
-	return gui.NewSimpleRenderStringTask(func() string {
-		switch row.Kind {
-		case ecsRowKindCluster:
-			c := row.Cluster
-			return utils.FormatMap(0, map[string]string{
-				"Name":                  c.Name,
-				"Status":                c.Status,
-				"Running tasks":         strconv.Itoa(int(c.RunningTasksCount)),
-				"Pending tasks":         strconv.Itoa(int(c.PendingTasksCount)),
-				"Active services":       strconv.Itoa(int(c.ActiveServicesCount)),
-				"Registered containers": strconv.Itoa(int(c.RegisteredContainerCount)),
-			})
-		case ecsRowKindService:
-			s := row.Service
-			return utils.FormatMap(0, map[string]string{
-				"Name":            s.Name,
-				"Status":          s.Status,
-				"Task definition": s.TaskDefinition,
-				"Launch type":     s.LaunchType,
-				"Desired":         strconv.Itoa(int(s.DesiredCount)),
-				"Running":         strconv.Itoa(int(s.RunningCount)),
-				"Pending":         strconv.Itoa(int(s.PendingCount)),
-			})
-		default: // task
-			t := row.Task
-			return utils.FormatMap(0, map[string]string{
-				"ID":          t.ID,
-				"Status":      t.Status,
-				"Health":      t.Health,
-				"Launch type": t.LaunchType,
-				"CPU":         t.CPU,
-				"Memory":      t.Memory,
-			})
+// renderECSClusterConfig fetches services + console URL via LoadECSClusterData
+// (a real AWS call, unlike the list-load's already-fetched cluster summary) and
+// checks gui.Gen after the fetch so a superseded profile switch drops the result
+// (spec.md: gen must be checked in every async completion, not just panel loads).
+func (gui *Gui) renderECSClusterConfig(row *ecsRow) tasks.TaskFunc {
+	c := row.Cluster
+	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
+		gen := gui.Gen
+		fetchCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		data, err := gui.Client.LoadECSClusterData(fetchCtx, c.Name)
+		if gen != gui.Gen {
+			return
 		}
+		if err != nil {
+			gui.RenderStringMain("error loading cluster data: " + err.Error())
+			return
+		}
+		gui.RenderStringMain(formatECSClusterConfig(c, data))
+	}})
+}
+
+func formatECSClusterConfig(c *aws.ECSCluster, data *aws.ECSClusterData) string {
+	out := utils.FormatMap(0, map[string]string{
+		"Name":                  c.Name,
+		"Status":                c.Status,
+		"Running tasks":         strconv.Itoa(int(c.RunningTasksCount)),
+		"Pending tasks":         strconv.Itoa(int(c.PendingTasksCount)),
+		"Active services":       strconv.Itoa(int(c.ActiveServicesCount)),
+		"Registered containers": strconv.Itoa(int(c.RegisteredContainerCount)),
+		"Console":               c.ConsoleURL,
 	})
+
+	sort.Slice(data.Services, func(i, j int) bool { return data.Services[i].Name < data.Services[j].Name })
+
+	out += "\nServices:\n"
+	if len(data.Services) == 0 {
+		return out + "none\n"
+	}
+	rows := make([][]string, len(data.Services))
+	for i, s := range data.Services {
+		rows[i] = presentation.GetECSServiceDisplayStrings(&s)
+	}
+	table, err := utils.RenderTable(rows)
+	if err != nil {
+		return out + err.Error()
+	}
+	return out + table + "\n"
+}
+
+// renderECSClusterTags fetches the same ECSClusterData as the Config tab
+// (ponytail: a second LoadECSClusterData round-trip when switching tabs — the
+// cluster Config+Tags split is a display concern, not worth caching for a v1 panel).
+func (gui *Gui) renderECSClusterTags(row *ecsRow) tasks.TaskFunc {
+	c := row.Cluster
+	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
+		gen := gui.Gen
+		fetchCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		data, err := gui.Client.LoadECSClusterData(fetchCtx, c.Name)
+		if gen != gui.Gen {
+			return
+		}
+		if err != nil {
+			gui.RenderStringMain("error loading tags: " + err.Error())
+			return
+		}
+		gui.RenderStringMain(utils.FormatMap(0, data.Tags))
+	}})
+}
+
+// renderECSServiceConfig is a pure format of fields ListECSServices already
+// fetched — no extra AWS call needed.
+func (gui *Gui) renderECSServiceConfig(row *ecsRow) tasks.TaskFunc {
+	return gui.NewSimpleRenderStringTask(func() string {
+		s := row.Service
+		out := utils.FormatMap(0, map[string]string{
+			"Name":            s.Name,
+			"Status":          s.Status,
+			"Task definition": s.TaskDefinition,
+			"Launch type":     s.LaunchType,
+			"Desired":         strconv.Itoa(int(s.DesiredCount)),
+			"Running":         strconv.Itoa(int(s.RunningCount)),
+			"Pending":         strconv.Itoa(int(s.PendingCount)),
+			"Console":         s.ConsoleURL,
+		})
+
+		out += "\nLoad balancers:\n"
+		if len(s.LoadBalancers) == 0 {
+			return out + "none\n"
+		}
+		for _, lb := range s.LoadBalancers {
+			out += fmt.Sprintf("  %s %s (%s -> %s)\n", lb.Type, lb.Name, lb.ContainerMapping, lb.TargetGroup)
+		}
+		return out
+	})
+}
+
+func (gui *Gui) renderECSServiceDeployments(row *ecsRow) tasks.TaskFunc {
+	return gui.NewSimpleRenderStringTask(func() string {
+		s := row.Service
+		if len(s.Deployments) == 0 {
+			return "no deployments\n"
+		}
+		rows := make([][]string, len(s.Deployments))
+		for i, d := range s.Deployments {
+			created := "-"
+			if d.Created != nil {
+				created = d.Created.Format(time.RFC3339)
+			}
+			rows[i] = []string{
+				presentation.StatusCell(d.Status, presentation.StatusStyleIcon),
+				fmt.Sprintf("%d/%d desired", d.Running, d.Desired),
+				fmt.Sprintf("%d pending", d.Pending),
+				created,
+			}
+		}
+		table, err := utils.RenderTable(rows)
+		if err != nil {
+			return err.Error()
+		}
+		return table
+	})
+}
+
+func (gui *Gui) renderECSServiceEvents(row *ecsRow) tasks.TaskFunc {
+	return gui.NewSimpleRenderStringTask(func() string {
+		s := row.Service
+		if len(s.Events) == 0 {
+			return "no recent events\n"
+		}
+		out := ""
+		for _, ev := range s.Events {
+			when := "-"
+			if ev.When != nil {
+				when = ev.When.Format(time.RFC3339)
+			}
+			out += fmt.Sprintf("%s  %s\n", utils.ColoredString(when, color.FgYellow), ev.Message)
+		}
+		return out
+	})
+}
+
+// renderECSTaskConfig is a pure format of the ECSTaskConfig + containers +
+// attachments ListECSTasks already fetched — no extra AWS call needed.
+func (gui *Gui) renderECSTaskConfig(row *ecsRow) tasks.TaskFunc {
+	return gui.NewSimpleRenderStringTask(func() string {
+		return formatECSTaskConfig(row.Task)
+	})
+}
+
+func formatECSTaskConfig(t *aws.ECSTask) string {
+	cfg := t.Config
+	out := utils.FormatMap(0, map[string]string{
+		"ID":                t.ID,
+		"Status":            t.Status,
+		"Health":            t.Health,
+		"Launch type":       cfg.LaunchType,
+		"CPU":               cfg.CPU,
+		"Memory":            cfg.Memory,
+		"OS/Arch":           cfg.OperatingSystem + "/" + cfg.Architecture,
+		"Platform version":  cfg.PlatformVersion,
+		"Task definition":   cfg.TaskDefinition,
+		"Task role":         cfg.TaskRole,
+		"Execution role":    cfg.TaskExecutionRole,
+		"ECS Exec":          cfg.ECSExec,
+		"Capacity provider": cfg.CapacityProvider,
+		"Network mode":      cfg.NetworkMode,
+		"ENI":               cfg.ENIID,
+		"Subnet":            cfg.SubnetID,
+		"Private IP":        cfg.PrivateIP,
+		"Public IP":         cfg.PublicIP,
+		"Console":           t.ConsoleURL,
+	})
+
+	out += "\nContainers:\n"
+	if len(t.Containers) == 0 {
+		out += "none\n"
+	}
+	for _, ctr := range t.Containers {
+		out += fmt.Sprintf("  %s %s (%s) %s\n",
+			presentation.StatusCell(ctr.LastStatus, presentation.StatusStyleIcon),
+			ctr.Name, ctr.ImageURI, ctr.HealthStatus)
+		for _, p := range ctr.Ports {
+			out += fmt.Sprintf("    host:%d -> container:%d/%s\n", p.HostPort, p.ContainerPort, p.Protocol)
+		}
+	}
+
+	out += "\nAttachments:\n"
+	if len(t.Attachments) == 0 {
+		out += "none\n"
+	}
+	for _, att := range t.Attachments {
+		out += "  " + att.Type + " " + utils.FormatMap(4, att.Details)
+	}
+
+	return out
+}
+
+// renderECSTaskLogs tails CloudWatch logs every 5s (contract §2.10) via the
+// gui-level NewTickerTask (ui/tasks_adapter.go); gen is checked on every tick so
+// a stale profile's task stops overwriting the main view mid-tail.
+func (gui *Gui) renderECSTaskLogs(row *ecsRow) tasks.TaskFunc {
+	cluster := gui.ecsDrill.cluster
+	taskArn := row.Task.Arn
+
+	return gui.NewTickerTask(TickerTaskOpts{
+		Duration:   5 * time.Second,
+		Before:     func(ctx context.Context) { gui.clearMainView() },
+		Autoscroll: true,
+		Wrap:       true,
+		Func: func(ctx context.Context, notifyStopped chan struct{}) {
+			gen := gui.Gen
+			fetchCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			streams, err := gui.Client.GetECSTaskLogs(fetchCtx, cluster, taskArn, 200)
+			if gen != gui.Gen {
+				return
+			}
+			if err != nil {
+				gui.reRenderStringMain("error loading logs: " + err.Error())
+				return
+			}
+			gui.reRenderStringMain(formatECSLogStreams(streams))
+		},
+	})
+}
+
+func formatECSLogStreams(streams []aws.ECSLogStream) string {
+	if len(streams) == 0 {
+		return "no logs configured for this task (container has no awslogs driver)"
+	}
+
+	type line struct {
+		when      time.Time
+		container string
+		message   string
+	}
+	var lines []line
+	for _, s := range streams {
+		for _, ev := range s.Events {
+			lines = append(lines, line{ev.Timestamp, s.Container, ev.Message})
+		}
+	}
+	sort.Slice(lines, func(i, j int) bool { return lines[i].when.Before(lines[j].when) })
+
+	out := ""
+	for _, l := range lines {
+		out += fmt.Sprintf("%s %s %s\n",
+			l.when.Format("15:04:05"),
+			utils.ColoredString(l.container, color.FgYellow),
+			l.message)
+	}
+	if out == "" {
+		return "no log events yet"
+	}
+	return out
 }
 
 // ecsDrillDown computes the next drill state + panel title from the current
@@ -222,6 +466,9 @@ func (gui *Gui) handleECSEscape(g *gocui.Gui, v *gocui.View) error {
 // kicking off the async, gen-checked load for the current drill level.
 func (gui *Gui) drillECS() error {
 	gui.Panels.ECS.SetSelectedLineIdx(0)
+	// The tab set differs per drill level (cluster/service/task); drop any
+	// index carried over from the previous level's tabs.
+	gui.Panels.ECS.SetMainTabIndex(0)
 	gui.Panels.ECS.SetItems(nil)
 	if err := gui.Panels.ECS.RerenderList(); err != nil {
 		return err

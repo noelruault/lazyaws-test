@@ -23,6 +23,7 @@ type ECSCluster struct {
 	PendingTasksCount        int32
 	ActiveServicesCount      int32
 	RegisteredContainerCount int32
+	ConsoleURL               string
 }
 
 // ECSDeployment captures deployment summary for a service.
@@ -204,6 +205,9 @@ func (c *Client) ListECSClusters(ctx context.Context) ([]ECSCluster, error) {
 			cluster.PendingTasksCount = cl.PendingTasksCount
 			cluster.ActiveServicesCount = cl.ActiveServicesCount
 			cluster.RegisteredContainerCount = cl.RegisteredContainerInstancesCount
+			if c.Region != "" && c.AccountID != "" {
+				cluster.ConsoleURL = fmt.Sprintf("https://%s.console.aws.amazon.com/ecs/v2/clusters/%s?region=%s", c.Region, cluster.Name, c.Region)
+			}
 			clusters = append(clusters, cluster)
 		}
 

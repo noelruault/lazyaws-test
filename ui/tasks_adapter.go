@@ -1,12 +1,11 @@
 // tasks_adapter.go — the lazyaws port of lazydocker's pkg/gui/tasks_adapter.go (MIT, © 2018 Jesse Duffield).
 // Gui-level wrappers over ui/tasks.TaskManager: every main-panel render goes through
 // a cancelable task so navigating away mid-AWS-call cancels the fetch.
-// ponytail: NewTickerTask (repeating main-view task, upstream tasks_adapter.go) is not
-// ported yet — first caller is the ECS logs tab (s3-ecs-panel-drill); port it there.
 package ui
 
 import (
 	"context"
+	"time"
 
 	"github.com/noelruault/lazyaws/ui/tasks"
 )
@@ -57,4 +56,47 @@ func (gui *Gui) NewTask(opts TaskOpts) tasks.TaskFunc {
 
 		opts.Func(ctx)
 	}
+}
+
+type TickerTaskOpts struct {
+	Duration   time.Duration
+	Before     func(ctx context.Context)
+	Func       func(ctx context.Context, notifyStopped chan struct{})
+	Autoscroll bool
+	Wrap       bool
+}
+
+// NewTickerTask makes a task that repeats Func once per Duration until the
+// context is cancelled (navigating away) or Func itself signals notifyStopped.
+// Reimplements ui/tasks.TaskManager's own ticker loop as a plain func(ctx)
+// rather than calling it, because this closure is itself handed to NewTask —
+// calling TaskManager.NewTickerTask here would schedule a second, nested task.
+func (gui *Gui) NewTickerTask(opts TickerTaskOpts) tasks.TaskFunc {
+	notifyStopped := make(chan struct{}, 10)
+
+	task := func(ctx context.Context) {
+		if opts.Before != nil {
+			opts.Before(ctx)
+		}
+		tickChan := time.NewTicker(opts.Duration)
+		defer tickChan.Stop()
+		// calling Func first so we're not waiting for the first tick
+		opts.Func(ctx, notifyStopped)
+		for {
+			select {
+			case <-notifyStopped:
+				return
+			case <-ctx.Done():
+				return
+			case <-tickChan.C:
+				opts.Func(ctx, notifyStopped)
+			}
+		}
+	}
+
+	return gui.NewTask(TaskOpts{
+		Autoscroll: opts.Autoscroll,
+		Wrap:       opts.Wrap,
+		Func:       task,
+	})
 }
