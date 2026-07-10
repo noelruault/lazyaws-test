@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
@@ -330,6 +331,55 @@ func (c *Client) TerminateInstance(ctx context.Context, instanceID string) error
 		return fmt.Errorf("failed to terminate instance: %w", err)
 	}
 
+	return nil
+}
+
+// ChangeInstanceType stops the instance, waits for it to reach "stopped",
+// modifies its instance type, then starts it again (AWS requires the instance
+// to be stopped to change type).
+func (c *Client) ChangeInstanceType(ctx context.Context, instanceID, newType string) error {
+	if err := c.StopInstance(ctx, instanceID); err != nil {
+		return err
+	}
+
+	waiter := ec2.NewInstanceStoppedWaiter(c.EC2)
+	if err := waiter.Wait(ctx, &ec2.DescribeInstancesInput{InstanceIds: []string{instanceID}}, 5*time.Minute); err != nil {
+		return fmt.Errorf("waiting for instance to stop: %w", err)
+	}
+
+	_, err := c.EC2.ModifyInstanceAttribute(ctx, &ec2.ModifyInstanceAttributeInput{
+		InstanceId:   &instanceID,
+		InstanceType: &types.AttributeValue{Value: &newType},
+	})
+	if err != nil {
+		return fmt.Errorf("failed to change instance type: %w", err)
+	}
+
+	return c.StartInstance(ctx, instanceID)
+}
+
+// GetInstanceTerminationProtection reports whether the instance has the
+// DisableApiTermination attribute enabled.
+func (c *Client) GetInstanceTerminationProtection(ctx context.Context, instanceID string) (bool, error) {
+	result, err := c.EC2.DescribeInstanceAttribute(ctx, &ec2.DescribeInstanceAttributeInput{
+		InstanceId: &instanceID,
+		Attribute:  types.InstanceAttributeNameDisableApiTermination,
+	})
+	if err != nil {
+		return false, fmt.Errorf("failed to describe termination protection: %w", err)
+	}
+	return result.DisableApiTermination != nil && result.DisableApiTermination.Value != nil && *result.DisableApiTermination.Value, nil
+}
+
+// SetInstanceTerminationProtection enables or disables the DisableApiTermination attribute.
+func (c *Client) SetInstanceTerminationProtection(ctx context.Context, instanceID string, enabled bool) error {
+	_, err := c.EC2.ModifyInstanceAttribute(ctx, &ec2.ModifyInstanceAttributeInput{
+		InstanceId:            &instanceID,
+		DisableApiTermination: &types.AttributeBooleanValue{Value: &enabled},
+	})
+	if err != nil {
+		return fmt.Errorf("failed to set termination protection: %w", err)
+	}
 	return nil
 }
 

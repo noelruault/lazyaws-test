@@ -1,0 +1,96 @@
+// ec2_actions.go — the EC2 panel's `m` actions menu (contract §2.11): Start /
+// Stop / Reboot / Terminate plus the HIGH-parity Change instance type and
+// Termination protection toggle. All mutations live behind this one menu key
+// (not per-action letters) to avoid collisions with panel nav (contract's call).
+package ui
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/fatih/color"
+	"github.com/jesseduffield/gocui"
+
+	"github.com/noelruault/lazyaws/apps/aws"
+	"github.com/noelruault/lazyaws/ui/types"
+)
+
+// handleEC2ActionsMenu opens the `m` menu for the selected instance.
+func (gui *Gui) handleEC2ActionsMenu(g *gocui.Gui, v *gocui.View) error {
+	inst, err := gui.Panels.EC2.GetSelectedItem()
+	if err != nil {
+		return nil
+	}
+
+	items := []*types.MenuItem{
+		{Label: "Start", OnPress: func() error { return gui.ec2SimpleAction("starting instance", inst.ID, gui.Client.StartInstance) }},
+		{Label: "Stop", OnPress: func() error { return gui.ec2SimpleAction("stopping instance", inst.ID, gui.Client.StopInstance) }},
+		{Label: "Reboot", OnPress: func() error { return gui.ec2SimpleAction("rebooting instance", inst.ID, gui.Client.RebootInstance) }},
+		{
+			Label: "Terminate",
+			OnPress: func() error {
+				return gui.createConfirmationPanel("Terminate instance", ec2TerminateConfirmationPrompt(inst), func(g *gocui.Gui, v *gocui.View) error {
+					return gui.ec2SimpleAction("terminating instance", inst.ID, gui.Client.TerminateInstance)
+				}, nil)
+			},
+		},
+		{Label: "Change instance type", OnPress: func() error { return gui.handleEC2ChangeInstanceType(inst) }},
+		{Label: "Toggle termination protection", OnPress: func() error { return gui.handleEC2ToggleTerminationProtection(inst) }},
+	}
+
+	return gui.Menu(CreateMenuOptions{Title: "EC2 actions", Items: items})
+}
+
+// ec2TerminateConfirmationPrompt names both the instance name and id (contract:
+// destructive confirmations must show both) and colors the prompt red.
+func ec2TerminateConfirmationPrompt(inst *aws.Instance) string {
+	name := inst.Name
+	if name == "" {
+		name = "(unnamed)"
+	}
+	prompt := fmt.Sprintf("Terminate %s (%s)? This cannot be undone.", name, inst.ID)
+	return color.New(color.FgRed).SprintFunc()(prompt)
+}
+
+// ec2SimpleAction wraps a Start/Stop/Reboot/Terminate call in WithWaitingStatus;
+// the resulting state change shows up on the next manual/auto refresh (s6-refresh-strategy),
+// not reloaded here — AWS state transitions aren't instantaneous anyway.
+func (gui *Gui) ec2SimpleAction(waitingName, instanceID string, action func(context.Context, string) error) error {
+	return gui.WithWaitingStatus(waitingName, func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		return action(ctx, instanceID)
+	})
+}
+
+// handleEC2ChangeInstanceType prompts for the new type, then runs the
+// stop->modify->start sequence off the UI thread (it can take minutes).
+func (gui *Gui) handleEC2ChangeInstanceType(inst *aws.Instance) error {
+	return gui.createPromptPanel(fmt.Sprintf("New instance type for %s (current: %s)", inst.ID, inst.InstanceType), func(g *gocui.Gui, v *gocui.View) error {
+		newType := gui.trimmedContent(v)
+		if newType == "" || newType == inst.InstanceType {
+			return nil
+		}
+		return gui.WithWaitingStatus("changing instance type", func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer cancel()
+			return gui.Client.ChangeInstanceType(ctx, inst.ID, newType)
+		})
+	})
+}
+
+// handleEC2ToggleTerminationProtection reads the current attribute then flips
+// it, both off the UI thread — reading it synchronously when building the menu
+// would be a sync AWS call inside a handler, which the contract forbids.
+func (gui *Gui) handleEC2ToggleTerminationProtection(inst *aws.Instance) error {
+	return gui.WithWaitingStatus("toggling termination protection", func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		enabled, err := gui.Client.GetInstanceTerminationProtection(ctx, inst.ID)
+		if err != nil {
+			return err
+		}
+		return gui.Client.SetInstanceTerminationProtection(ctx, inst.ID, !enabled)
+	})
+}
