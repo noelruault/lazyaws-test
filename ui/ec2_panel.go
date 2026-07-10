@@ -166,7 +166,7 @@ func formatEC2Config(d *aws.InstanceDetails, asg *aws.ASGMembership) string {
 }
 
 // renderEC2Status fetches instance health + scheduled events plus CloudWatch
-// alarms tied to this instance, gen-checked.
+// alarms, console output, and screenshot tied to this instance, gen-checked.
 func (gui *Gui) renderEC2Status(inst *aws.Instance) tasks.TaskFunc {
 	id := inst.ID
 	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
@@ -183,17 +183,19 @@ func (gui *Gui) renderEC2Status(inst *aws.Instance) tasks.TaskFunc {
 			return
 		}
 
-		// Alarms are best-effort: DescribeAlarms failing (e.g. missing IAM
-		// permission) shouldn't blank out the status/scheduled-events we already have.
+		// Alarms, console output, and screenshot are best-effort: errors don't blank
+		// out the status/scheduled-events we already have.
 		alarms, _ := gui.Client.GetInstanceAlarms(fetchCtx, id)
+		consoleOutput, _ := gui.Client.GetConsoleOutput(fetchCtx, id)
+		consoleScreenshot, _ := gui.Client.GetConsoleScreenshot(fetchCtx, id)
 		if gen != gui.Gen {
 			return
 		}
-		gui.RenderStringMain(formatEC2Status(status, alarms))
+		gui.RenderStringMain(formatEC2Status(status, alarms, consoleOutput, consoleScreenshot))
 	}})
 }
 
-func formatEC2Status(s *aws.InstanceStatus, alarms []aws.InstanceAlarm) string {
+func formatEC2Status(s *aws.InstanceStatus, alarms []aws.InstanceAlarm, consoleOutput, consoleScreenshot string) string {
 	out := utils.FormatMap(0, map[string]string{
 		"Instance state":  s.InstanceState,
 		"System status":   orNone(s.SystemStatus),
@@ -214,6 +216,20 @@ func formatEC2Status(s *aws.InstanceStatus, alarms []aws.InstanceAlarm) string {
 	}
 	for _, a := range alarms {
 		out += fmt.Sprintf("  %s %s (%s)\n", presentation.StatusCell(a.State, presentation.StatusStyleIcon), a.Name, a.MetricName)
+	}
+
+	out += "\nConsole output:\n"
+	if consoleOutput == "" {
+		out += "none\n"
+	} else {
+		out += fmt.Sprintf("available (%s)\n", formatByteCount(float64(len(consoleOutput)*3/4)))
+	}
+
+	out += "\nConsole screenshot:\n"
+	if consoleScreenshot == "" {
+		out += "none\n"
+	} else {
+		out += fmt.Sprintf("available (%s)\n", formatByteCount(float64(len(consoleScreenshot)*3/4)))
 	}
 
 	return out

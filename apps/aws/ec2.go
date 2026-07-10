@@ -710,3 +710,39 @@ func (c *Client) SetInstanceUserData(ctx context.Context, instanceID, userData s
 	}
 	return nil
 }
+
+// GetConsoleOutput retrieves the console output (text) for an EC2 instance.
+// Returns base64-encoded text or empty string if no output is available.
+func (c *Client) GetConsoleOutput(ctx context.Context, instanceID string) (string, error) {
+	input := &ec2.GetConsoleOutputInput{
+		InstanceId: &instanceID,
+	}
+
+	result, err := c.EC2.GetConsoleOutput(ctx, input)
+	if err != nil {
+		return "", fmt.Errorf("failed to get console output: %w", err)
+	}
+
+	if result.Output == nil {
+		return "", nil
+	}
+	return *result.Output, nil
+}
+
+// GetConsoleScreenshot retrieves a screenshot of the EC2 instance console.
+// Returns base64-encoded PNG bytes or empty string if not available.
+func (c *Client) GetConsoleScreenshot(ctx context.Context, instanceID string) (string, error) {
+	input := &ec2.GetConsoleScreenshotInput{
+		InstanceId: &instanceID,
+	}
+
+	result, err := c.EC2.GetConsoleScreenshot(ctx, input)
+	if err != nil {
+		return "", fmt.Errorf("failed to get console screenshot: %w", err)
+	}
+
+	if result.ImageData == nil {
+		return "", nil
+	}
+	return *result.ImageData, nil
+}
