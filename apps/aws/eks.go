@@ -25,21 +25,24 @@ type EKSCluster struct {
 
 // EKSClusterDetails contains detailed information about an EKS cluster
 type EKSClusterDetails struct {
-	Name                 string
-	Version              string
-	Status               string
-	Endpoint             string
-	Region               string
-	CreatedAt            string
-	Arn                  string
-	RoleArn              string
-	CertificateAuthority string
-	VpcId                string
-	SubnetIds            []string
-	SecurityGroupIds     []string
-	EnabledLogTypes      []string
-	PlatformVersion      string
-	Tags                 map[string]string
+	Name                  string
+	Version               string
+	Status                string
+	Endpoint              string
+	Region                string
+	CreatedAt             string
+	Arn                   string
+	RoleArn               string
+	CertificateAuthority  string
+	VpcId                 string
+	SubnetIds             []string
+	SecurityGroupIds      []string
+	EndpointPublicAccess  bool
+	EndpointPrivateAccess bool
+	PublicAccessCidrs     []string
+	EnabledLogTypes       []string
+	PlatformVersion       string
+	Tags                  map[string]string
 }
 
 // EKSNodeGroup represents an EKS node group
@@ -195,6 +198,9 @@ func (c *Client) GetEKSClusterDetails(ctx context.Context, clusterName string) (
 		}
 		details.SubnetIds = cluster.ResourcesVpcConfig.SubnetIds
 		details.SecurityGroupIds = cluster.ResourcesVpcConfig.SecurityGroupIds
+		details.EndpointPublicAccess = cluster.ResourcesVpcConfig.EndpointPublicAccess
+		details.EndpointPrivateAccess = cluster.ResourcesVpcConfig.EndpointPrivateAccess
+		details.PublicAccessCidrs = cluster.ResourcesVpcConfig.PublicAccessCidrs
 	}
 
 	if cluster.Logging != nil && cluster.Logging.ClusterLogging != nil {
@@ -393,6 +399,30 @@ func (c *Client) UpdateKubeconfig(ctx context.Context, clusterName string) error
 		return fmt.Errorf("failed to update kubeconfig: %w\nOutput: %s", err, string(output))
 	}
 
+	return nil
+}
+
+// UpgradeClusterVersion updates the cluster's Kubernetes control-plane version.
+// High blast-radius (cluster-wide, hard to reverse) — the UI must gate this
+// behind an extra confirmation step, same as EC2 Terminate.
+func (c *Client) UpgradeClusterVersion(ctx context.Context, clusterName, newVersion string) error {
+	if c.EKS == nil {
+		return fmt.Errorf("EKS client not initialized")
+	}
+	if clusterName == "" {
+		return fmt.Errorf("cluster name is required")
+	}
+	if newVersion == "" {
+		return fmt.Errorf("target version is required")
+	}
+
+	_, err := c.EKS.UpdateClusterVersion(ctx, &eks.UpdateClusterVersionInput{
+		Name:    &clusterName,
+		Version: &newVersion,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to upgrade cluster %s to version %s: %w", clusterName, newVersion, err)
+	}
 	return nil
 }
 

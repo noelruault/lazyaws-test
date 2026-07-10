@@ -6,12 +6,72 @@ package ui
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/noelruault/lazyaws/apps/aws"
 	"github.com/noelruault/lazyaws/ui/panels"
 	"github.com/noelruault/lazyaws/ui/tasks"
 )
+
+// eksLogTypeOrder lists EKS's five control-plane log types in the order the
+// AWS console displays them, so the Config tab always shows all five (enabled
+// or not) instead of only the ones currently on.
+var eksLogTypeOrder = []string{"api", "audit", "authenticator", "controllerManager", "scheduler"}
+
+// formatEKSLogTypes renders every known control-plane log type with its
+// enabled/disabled status, derived from the already-fetched enabled-types list.
+func formatEKSLogTypes(enabledTypes []string) string {
+	on := make(map[string]bool, len(enabledTypes))
+	for _, t := range enabledTypes {
+		on[t] = true
+	}
+
+	out := "Control plane logging:\n"
+	for _, t := range eksLogTypeOrder {
+		status := "disabled"
+		if on[t] {
+			status = "enabled"
+		}
+		out += fmt.Sprintf("  %s: %s\n", t, status)
+	}
+	return out
+}
+
+// formatEKSNetworking renders VPC/subnets/security groups and endpoint access
+// mode + allowed CIDRs, all already captured on EKSClusterDetails.
+func formatEKSNetworking(details *aws.EKSClusterDetails) string {
+	out := ""
+	if details.VpcId != "" {
+		out += fmt.Sprintf("VPC: %s\n", details.VpcId)
+	}
+	if len(details.SubnetIds) > 0 {
+		out += fmt.Sprintf("Subnets: %s\n", strings.Join(details.SubnetIds, ", "))
+	}
+	if len(details.SecurityGroupIds) > 0 {
+		out += fmt.Sprintf("Security Groups: %s\n", strings.Join(details.SecurityGroupIds, ", "))
+	}
+
+	access := "private only"
+	switch {
+	case details.EndpointPublicAccess && details.EndpointPrivateAccess:
+		access = "public + private"
+	case details.EndpointPublicAccess:
+		access = "public only"
+	}
+	out += fmt.Sprintf("Endpoint access: %s\n", access)
+	if details.EndpointPublicAccess && len(details.PublicAccessCidrs) > 0 {
+		out += fmt.Sprintf("Allowed CIDRs: %s\n", strings.Join(details.PublicAccessCidrs, ", "))
+	}
+	return out
+}
+
+// eksContainerInsightsURL cross-links the cluster's CloudWatch Container
+// Insights view — a link, not a new metrics call (apps/aws/cloudwatch.go's
+// existing CloudWatch client covers actual metric pulls elsewhere).
+func eksContainerInsightsURL(region, clusterName string) string {
+	return fmt.Sprintf("https://%s.console.aws.amazon.com/cloudwatch/home?region=%s#container-insights:performance/EKS:Cluster/%s", region, region, clusterName)
+}
 
 func (gui *Gui) getEKSPanel() *panels.SideListPanel[*aws.EKSCluster] {
 	return &panels.SideListPanel[*aws.EKSCluster]{
@@ -103,26 +163,15 @@ func (gui *Gui) renderEKSConfig(cluster *aws.EKSCluster) tasks.TaskFunc {
 			out += fmt.Sprintf("\nRole: %s\n", details.RoleArn)
 			out += fmt.Sprintf("Region: %s\n", details.Region)
 
-			if details.VpcId != "" {
-				out += fmt.Sprintf("VPC: %s\n", details.VpcId)
-			}
-
-			if len(details.SubnetIds) > 0 {
-				out += fmt.Sprintf("Subnets: %d\n", len(details.SubnetIds))
-			}
-
-			if len(details.SecurityGroupIds) > 0 {
-				out += fmt.Sprintf("Security Groups: %d\n", len(details.SecurityGroupIds))
-			}
-
-			if len(details.EnabledLogTypes) > 0 {
-				out += fmt.Sprintf("Logging: %v\n", details.EnabledLogTypes)
-			}
-
 			if details.PlatformVersion != "" {
 				out += fmt.Sprintf("Platform: %s\n", details.PlatformVersion)
 			}
+
+			out += "\n" + formatEKSNetworking(details)
+			out += "\n" + formatEKSLogTypes(details.EnabledLogTypes)
 		}
+
+		out += fmt.Sprintf("\nContainer Insights: %s\n", eksContainerInsightsURL(cluster.Region, name))
 
 		// Fetch insights (best-effort)
 		insights, _ := gui.Client.ListInsights(fetchCtx, name)

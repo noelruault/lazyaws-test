@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"context"
 	"testing"
 )
 
@@ -161,6 +162,18 @@ func TestEKSClusterWithEmptyFields(t *testing.T) {
 
 	if cluster.NodeCount != 0 {
 		t.Errorf("Expected node count 0, got %d", cluster.NodeCount)
+	}
+}
+
+func TestUpgradeClusterVersionGuards(t *testing.T) {
+	if err := (&Client{}).UpgradeClusterVersion(context.Background(), "my-cluster", "1.30"); err == nil {
+		t.Error("UpgradeClusterVersion() with nil EKS client should error")
+	}
+	if err := (&Client{}).UpgradeClusterVersion(context.Background(), "", "1.30"); err == nil {
+		t.Error("UpgradeClusterVersion() with empty cluster name should error")
+	}
+	if err := (&Client{}).UpgradeClusterVersion(context.Background(), "my-cluster", ""); err == nil {
+		t.Error("UpgradeClusterVersion() with empty target version should error")
 	}
 }
 
