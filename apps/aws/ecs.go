@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -547,6 +548,21 @@ func (c *Client) buildECSTask(t ecsTypes.Task, clusterName, serviceName string, 
 	}
 
 	return task
+}
+
+// ExecECSTask builds (but does not run) the `aws ecs execute-command` invocation
+// that opens an interactive shell into a running task's container. The caller
+// attaches stdio and runs it inside a suspended terminal, same subprocess
+// pattern as SSM connect (ui/subprocess.go, ponytail: lands with s3-ecs-exec-action).
+func (c *Client) ExecECSTask(clusterName, taskArn, containerName string) *exec.Cmd {
+	return exec.Command("aws", "ecs", "execute-command",
+		"--cluster", clusterName,
+		"--task", taskArn,
+		"--container", containerName,
+		"--command", "/bin/sh",
+		"--interactive",
+		"--region", c.Region,
+	)
 }
 
 // GetECSTaskLogs fetches CloudWatch logs for a task (per container) if configured.

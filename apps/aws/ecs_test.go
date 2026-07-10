@@ -2,8 +2,20 @@ package aws
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestExecECSTask(t *testing.T) {
+	c := &Client{Region: "eu-west-1"}
+	cmd := c.ExecECSTask("my-cluster", "arn:aws:ecs:eu-west-1:123:task/my-cluster/abc123", "web")
+
+	got := strings.Join(cmd.Args, " ")
+	want := "aws ecs execute-command --cluster my-cluster --task arn:aws:ecs:eu-west-1:123:task/my-cluster/abc123 --container web --command /bin/sh --interactive --region eu-west-1"
+	if got != want {
+		t.Errorf("ExecECSTask() args = %q, want %q", got, want)
+	}
+}
 
 func TestChunkStrings(t *testing.T) {
 	tests := []struct {
