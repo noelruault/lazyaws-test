@@ -66,6 +66,11 @@ func ColoredString(str string, colorAttribute color.Attribute) string {
 	return color.New(colorAttribute).SprintFunc()(str)
 }
 
+// OpensMenuStyle is used on menu items that open another menu.
+func OpensMenuStyle(str string) string {
+	return ColoredString(fmt.Sprintf("%s...", str), color.FgMagenta)
+}
+
 // Decolorise strips a string of ANSI colour escapes.
 func Decolorise(str string) string {
 	return decoloriseRe.ReplaceAllString(str, "")

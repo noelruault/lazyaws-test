@@ -140,7 +140,9 @@ func (gui *Gui) createAllViews() error {
 	gui.Views.Filter.FgColor = gocui.ColorGreen
 	gui.Views.Filter.Editable = true
 	gui.Views.Filter.Frame = false
-	// ponytail: Filter.Editor wired in s2-filtering (needs wrapEditor); Editable alone is inert until then.
+	gui.Views.Filter.Editor = gocui.EditorFunc(gui.wrapEditor(gocui.SimpleEditor))
+
+	_ = gui.setViewContent(gui.Views.FilterPrefix, gui.filterPrompt())
 
 	return nil
 }

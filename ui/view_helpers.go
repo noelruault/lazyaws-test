@@ -1,5 +1,5 @@
 // view_helpers.go — the lazyaws port of lazydocker's pkg/gui/view_helpers.go
-// (MIT, © 2018 Jesse Duffield). This ticket (s2-gui-focus-viewhelpersa) ports the ACYCLIC render/scroll/screen-mode helpers. The focus-switching half (handleGoTo/nextView/HandleClick/ renderPanelOptions/currentListPanel/allSidePanels + popup-resize) lands in s2-gui-focus-viewhelpersb.
+// (MIT, © 2018 Jesse Duffield).
 package ui
 
 import (
@@ -10,8 +10,68 @@ import (
 	"github.com/jesseduffield/gocui"
 	"github.com/spkg/bom"
 
+	"github.com/noelruault/lazyaws/ui/panels"
 	"github.com/noelruault/lazyaws/ui/utils"
 )
+
+func (gui *Gui) handleGoTo(view *gocui.View) func(g *gocui.Gui, v *gocui.View) error {
+	return func(g *gocui.Gui, v *gocui.View) error {
+		gui.resetMainView()
+		return gui.switchFocus(view)
+	}
+}
+
+func (gui *Gui) nextView(g *gocui.Gui, v *gocui.View) error {
+	sideViewNames := gui.sideViewNames()
+	var focusedViewName string
+	if v == nil || v.Name() == sideViewNames[len(sideViewNames)-1] {
+		focusedViewName = sideViewNames[0]
+	} else {
+		viewName := v.Name()
+		for i := range sideViewNames {
+			if viewName == sideViewNames[i] {
+				focusedViewName = sideViewNames[i+1]
+				break
+			}
+			if i == len(sideViewNames)-1 {
+				gui.Log.Info("not in list of views")
+				return nil
+			}
+		}
+	}
+	focusedView, err := g.View(focusedViewName)
+	if err != nil {
+		panic(err)
+	}
+	gui.resetMainView()
+	return gui.switchFocus(focusedView)
+}
+
+func (gui *Gui) previousView(g *gocui.Gui, v *gocui.View) error {
+	sideViewNames := gui.sideViewNames()
+	var focusedViewName string
+	if v == nil || v.Name() == sideViewNames[0] {
+		focusedViewName = sideViewNames[len(sideViewNames)-1]
+	} else {
+		viewName := v.Name()
+		for i := range sideViewNames {
+			if viewName == sideViewNames[i] {
+				focusedViewName = sideViewNames[i-1]
+				break
+			}
+			if i == len(sideViewNames)-1 {
+				gui.Log.Info("not in list of views")
+				return nil
+			}
+		}
+	}
+	focusedView, err := g.View(focusedViewName)
+	if err != nil {
+		panic(err)
+	}
+	gui.resetMainView()
+	return gui.switchFocus(focusedView)
+}
 
 func (gui *Gui) resetMainView() {
 	gui.State.Panels.Main.ObjectKey = ""
@@ -145,6 +205,39 @@ func (gui *Gui) currentViewName() string {
 	return currentView.Name()
 }
 
+func (gui *Gui) resizeCurrentPopupPanel(g *gocui.Gui) error {
+	v := g.CurrentView()
+	if gui.isPopupPanel(v.Name()) {
+		return gui.resizePopupPanel(v)
+	}
+	return nil
+}
+
+func (gui *Gui) resizePopupPanel(v *gocui.View) error {
+	// If the confirmation panel is already displayed, just resize the width,
+	// otherwise continue
+	content := v.Buffer()
+	x0, y0, x1, y1 := gui.getConfirmationPanelDimensions(v.Wrap, content)
+	vx0, vy0, vx1, vy1 := v.Dimensions()
+	if vx0 == x0 && vy0 == y0 && vx1 == x1 && vy1 == y1 {
+		return nil
+	}
+	_, err := gui.g.SetView(v.Name(), x0, y0, x1, y1, 0)
+	return err
+}
+
+// renderPanelOptions re-renders the bottom-line options for the focused view; called by switchFocus on every focus change.
+func (gui *Gui) renderPanelOptions() error {
+	currentView := gui.g.CurrentView()
+	switch currentView.Name() {
+	case "menu":
+		return gui.renderMenuOptions()
+	case "confirmation":
+		return gui.renderConfirmationOptions()
+	}
+	return gui.renderGlobalOptions()
+}
+
 func (gui *Gui) clearMainView() {
 	mainView := gui.Views.Main
 	mainView.Clear()
@@ -196,8 +289,85 @@ func prevIntInCycle(sl []WindowMaximisation, current WindowMaximisation) WindowM
 	return sl[len(sl)-1]
 }
 
+func (gui *Gui) HandleClick(v *gocui.View, itemCount int, selectedLine *int, handleSelect func() error) error {
+	wrappedHandleSelect := func(g *gocui.Gui, v *gocui.View) error {
+		return handleSelect()
+	}
+	return gui.handleClickAux(v, itemCount, selectedLine, wrappedHandleSelect)
+}
+
+func (gui *Gui) handleClickAux(v *gocui.View, itemCount int, selectedLine *int, handleSelect func(*gocui.Gui, *gocui.View) error) error {
+	if gui.popupPanelFocused() && v != nil && !gui.isPopupPanel(v.Name()) {
+		return nil
+	}
+
+	_, cy := v.Cursor()
+	_, oy := v.Origin()
+
+	newSelectedLine := cy + oy
+
+	if newSelectedLine < 0 {
+		newSelectedLine = 0
+	}
+
+	if newSelectedLine > itemCount-1 {
+		newSelectedLine = itemCount - 1
+	}
+
+	*selectedLine = newSelectedLine
+
+	if gui.currentViewName() != v.Name() {
+		if err := gui.switchFocus(v); err != nil {
+			return err
+		}
+	}
+
+	return handleSelect(gui.g, v)
+}
+
 func (gui *Gui) CurrentView() *gocui.View {
 	return gui.g.CurrentView()
+}
+
+func (gui *Gui) currentSidePanel() (panels.ISideListPanel, bool) {
+	viewName := gui.currentViewName()
+
+	for _, sidePanel := range gui.allSidePanels() {
+		if sidePanel.GetView().Name() == viewName {
+			return sidePanel, true
+		}
+	}
+
+	return nil, false
+}
+
+// currentListPanel returns the current list panel. If no list panel is focused, returns false.
+func (gui *Gui) currentListPanel() (panels.ISideListPanel, bool) {
+	viewName := gui.currentViewName()
+
+	for _, sidePanel := range gui.allListPanels() {
+		if sidePanel.GetView().Name() == viewName {
+			return sidePanel, true
+		}
+	}
+
+	return nil, false
+}
+
+// allSidePanels lists the side panels, top to bottom. Grow-as-landed: ECS joins at s3-ecs-panel-drill.
+func (gui *Gui) allSidePanels() []panels.ISideListPanel {
+	return []panels.ISideListPanel{
+		gui.Panels.Profile,
+		gui.Panels.EC2,
+		gui.Panels.S3,
+		gui.Panels.EKS,
+		gui.Panels.ECR,
+		gui.Panels.Secrets,
+	}
+}
+
+func (gui *Gui) allListPanels() []panels.ISideListPanel {
+	return append(gui.allSidePanels(), gui.Panels.Menu)
 }
 
 func (gui *Gui) IsCurrentView(view *gocui.View) bool {

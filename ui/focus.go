@@ -1,6 +1,4 @@
 // focus.go — the lazyaws port of lazydocker's pkg/gui/focus.go (MIT, © 2018 Jesse Duffield).
-// This ticket (s2-gui-focus-viewhelpersa) ports the ACYCLIC view-name + view-stack helpers.
-// The focus-switching cluster (switchFocus/returnFocus/newLineFocused) is a call-graph SCC with filtering + popups and lands in s2-gui-focus-viewhelpersb.
 //
 // Upstream scatters sideViewNames/popupViewNames/initiallyFocusedViewName across arrangement.go/views.go/gui.go; our staged split lands them HERE (arrangement must not redefine them).
 package ui
@@ -11,7 +9,7 @@ import (
 )
 
 // sideViewNames returns the 7 side-panel view names, top to bottom.
-// ponytail: fixed list until s2-gui-focus-viewhelpersb adds allSidePanels(); then filter out hidden panels (lo.Filter on !panel.IsHidden()) so nextView/previousView skip hidden ones.
+// ponytail: fixed list until setPanels (s2-gui-core-viewsb) populates gui.Panels; then s2-gui-layout-arrangement replaces this with the upstream dynamic version (allSidePanels filtered on !IsHidden) so nextView/previousView skip hidden panels.
 func (gui *Gui) sideViewNames() []string {
 	return []string{"profile", "ecs", "ec2", "s3", "eks", "ecr", "secrets"}
 }
@@ -36,7 +34,85 @@ func (gui *Gui) popupPanelFocused() bool {
 	return gui.isPopupPanel(gui.currentViewName())
 }
 
-// pushView pushes a view onto the focus stack. Not to be called directly; use switchFocus (s2-gui-focus-viewhelpersb).
+func (gui *Gui) newLineFocused(v *gocui.View) error {
+	if v == nil {
+		return nil
+	}
+
+	currentListPanel, ok := gui.currentListPanel()
+	if ok {
+		return currentListPanel.HandleSelect()
+	}
+
+	switch v.Name() {
+	case "confirmation":
+		return nil
+	case "main":
+		v.Highlight = false
+		return nil
+	case "filter":
+		return nil
+	default:
+		panic("No view matching newLineFocused switch statement")
+	}
+}
+
+// TODO: move some of this logic into our onFocusLost and onFocus hooks
+func (gui *Gui) switchFocus(newView *gocui.View) error {
+	gui.Mutexes.ViewStackMutex.Lock()
+	defer gui.Mutexes.ViewStackMutex.Unlock()
+
+	return gui.switchFocusAux(newView)
+}
+
+func (gui *Gui) switchFocusAux(newView *gocui.View) error {
+	gui.pushView(newView.Name())
+	gui.Log.Info("setting highlight to true for view " + newView.Name())
+	gui.Log.Info("new focused view is " + newView.Name())
+	if _, err := gui.g.SetCurrentView(newView.Name()); err != nil {
+		return err
+	}
+
+	gui.g.Cursor = newView.Editable
+
+	if err := gui.renderPanelOptions(); err != nil {
+		return err
+	}
+
+	newViewStack := gui.State.ViewStack
+
+	if gui.State.Filter.panel != nil && !lo.Contains(newViewStack, gui.State.Filter.panel.GetView().Name()) {
+		if err := gui.clearFilter(); err != nil {
+			return err
+		}
+	}
+
+	// TODO: add 'onFocusLost' hook
+	if !lo.Contains(newViewStack, "menu") {
+		gui.Views.Menu.Visible = false
+	}
+
+	return gui.newLineFocused(newView)
+}
+
+func (gui *Gui) returnFocus() error {
+	gui.Mutexes.ViewStackMutex.Lock()
+	defer gui.Mutexes.ViewStackMutex.Unlock()
+
+	if len(gui.State.ViewStack) <= 1 {
+		return nil
+	}
+
+	previousViewName := gui.State.ViewStack[len(gui.State.ViewStack)-2]
+	previousView, err := gui.g.View(previousViewName)
+	if err != nil {
+		return err
+	}
+
+	return gui.switchFocusAux(previousView)
+}
+
+// pushView pushes a view onto the focus stack. Not to be called directly; use switchFocus.
 func (gui *Gui) pushView(name string) {
 	// No matter what view we're pushing, first remove all popup panels from the stack
 	// (unless it's the filter view — we may be searching the menu panel).

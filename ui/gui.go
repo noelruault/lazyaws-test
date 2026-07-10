@@ -13,6 +13,7 @@ import (
 	"github.com/noelruault/lazyaws/config"
 	"github.com/noelruault/lazyaws/ui/panels"
 	"github.com/noelruault/lazyaws/ui/tasks"
+	"github.com/noelruault/lazyaws/ui/types"
 )
 
 // Gui wraps the gocui Gui object which handles rendering and events.
@@ -48,8 +49,8 @@ type Gui struct {
 	Profiles []string
 }
 
-// Panels holds one SideListPanel per side view. ECS (needs *ecsRow, s3) and
-// Menu (needs types.MenuItem, s2-popups) are appended when their tickets land.
+// Panels holds one SideListPanel per side view, plus the menu popup.
+// ECS (needs *ecsRow, s3-ecs-panel-drill) is appended when its ticket lands.
 type Panels struct {
 	Profile *panels.SideListPanel[string]
 	EC2     *panels.SideListPanel[*aws.Instance]
@@ -57,6 +58,7 @@ type Panels struct {
 	EKS     *panels.SideListPanel[*aws.EKSCluster]
 	ECR     *panels.SideListPanel[*aws.ECRRepository]
 	Secrets *panels.SideListPanel[*aws.SecretSummary]
+	Menu    *panels.SideListPanel[*types.MenuItem]
 }
 
 type Mutexes struct {
@@ -128,6 +130,27 @@ func NewGui(cfg *config.Config, client *aws.Client, errorChan chan error) (*Gui,
 	}
 
 	return gui, nil
+}
+
+// ShouldRefresh reports whether the main panel needs re-rendering for this context
+// key (i.e. the selected item/tab changed), recording the new key when it does.
+func (gui *Gui) ShouldRefresh(key string) bool {
+	if gui.State.Panels.Main.ObjectKey == key {
+		return false
+	}
+
+	gui.State.Panels.Main.ObjectKey = key
+	return true
+}
+
+// IgnoreStrings lists substrings that hide a list item.
+// ponytail: always empty until s6-user-config adds UserConfig.Ignore.
+func (gui *Gui) IgnoreStrings() []string {
+	return nil
+}
+
+func (gui *Gui) Update(f func() error) {
+	gui.g.Update(func(*gocui.Gui) error { return f() })
 }
 
 // goEvery runs function every interval on a background goroutine, skipping ticks while background threads are paused (subprocess active).
