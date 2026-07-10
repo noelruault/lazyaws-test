@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"sort"
 	"time"
@@ -660,6 +661,52 @@ func (c *Client) DisassociateElasticIP(ctx context.Context, associationID string
 	})
 	if err != nil {
 		return fmt.Errorf("failed to disassociate elastic IP: %w", err)
+	}
+	return nil
+}
+
+// GetInstanceUserData retrieves and decodes the user data script for an instance.
+// Returns the decoded string (base64 decoded) or empty if no user data is set.
+func (c *Client) GetInstanceUserData(ctx context.Context, instanceID string) (string, error) {
+	input := &ec2.DescribeInstanceAttributeInput{
+		InstanceId: &instanceID,
+		Attribute:  types.InstanceAttributeNameUserData,
+	}
+
+	result, err := c.EC2.DescribeInstanceAttribute(ctx, input)
+	if err != nil {
+		return "", fmt.Errorf("failed to get instance user data: %w", err)
+	}
+
+	if result.UserData == nil || result.UserData.Value == nil {
+		return "", nil
+	}
+
+	// Decode base64-encoded user data
+	decoded, err := base64.StdEncoding.DecodeString(*result.UserData.Value)
+	if err != nil {
+		// If decoding fails, return the raw value as-is
+		return *result.UserData.Value, nil
+	}
+	return string(decoded), nil
+}
+
+// SetInstanceUserData encodes and sets the user data script for an instance.
+// The instance must be in stopped state.
+func (c *Client) SetInstanceUserData(ctx context.Context, instanceID, userData string) error {
+	// Encode to base64
+	encoded := base64.StdEncoding.EncodeToString([]byte(userData))
+
+	input := &ec2.ModifyInstanceAttributeInput{
+		InstanceId: &instanceID,
+		UserData: &types.BlobAttributeValue{
+			Value: []byte(encoded),
+		},
+	}
+
+	_, err := c.EC2.ModifyInstanceAttribute(ctx, input)
+	if err != nil {
+		return fmt.Errorf("failed to set instance user data: %w", err)
 	}
 	return nil
 }

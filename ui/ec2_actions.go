@@ -39,6 +39,7 @@ func (gui *Gui) handleEC2ActionsMenu(g *gocui.Gui, v *gocui.View) error {
 		{Label: "Create image", OnPress: func() error { return gui.handleEC2CreateImage(inst) }},
 		{Label: "Create snapshot", OnPress: func() error { return gui.handleEC2CreateSnapshot(inst) }},
 		{Label: "Manage Elastic IPs", OnPress: func() error { return gui.handleEC2ManageEIPs(inst) }},
+		{Label: "View/edit user data", OnPress: func() error { return gui.handleEC2ViewEditUserData(inst) }},
 		{Label: "Toggle termination protection", OnPress: func() error { return gui.handleEC2ToggleTerminationProtection(inst) }},
 	}
 
@@ -229,4 +230,42 @@ func (gui *Gui) handleEC2DisassociateEIP(eip aws.ElasticIP) error {
 			return gui.Client.DisassociateElasticIP(ctx, eip.AssociationID)
 		})
 	}, nil)
+}
+
+// handleEC2ViewEditUserData fetches and displays the user data script.
+// If the instance is stopped, also allows editing via a prompt.
+func (gui *Gui) handleEC2ViewEditUserData(inst *aws.Instance) error {
+	return gui.WithWaitingStatus("fetching user data", func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+
+		userData, err := gui.Client.GetInstanceUserData(ctx, inst.ID)
+		if err != nil {
+			return err
+		}
+
+		// Display in confirmation panel (read-only view, always available)
+		title := "User data for " + inst.ID
+		onConfirm := func(g *gocui.Gui, v *gocui.View) error { return nil }
+
+		// If stopped, allow editing
+		var onCancel func(*gocui.Gui, *gocui.View) error
+		if inst.State == "stopped" {
+			onCancel = func(g *gocui.Gui, v *gocui.View) error {
+				return gui.createPromptPanel("Edit user data (base64 or plaintext)", func(g *gocui.Gui, v *gocui.View) error {
+					newUserData := gui.trimmedContent(v)
+					if newUserData == "" || newUserData == userData {
+						return nil
+					}
+					return gui.WithWaitingStatus("setting user data", func() error {
+						ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+						defer cancel()
+						return gui.Client.SetInstanceUserData(ctx, inst.ID, newUserData)
+					})
+				})
+			}
+		}
+
+		return gui.createConfirmationPanel(title, userData, onConfirm, onCancel)
+	})
 }
