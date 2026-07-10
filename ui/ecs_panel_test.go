@@ -62,6 +62,29 @@ func TestFormatECSClusterConfigNilInsights(t *testing.T) {
 	}
 }
 
+func TestFormatECSContainerInstances(t *testing.T) {
+	instances := []aws.ECSContainerInstance{
+		{Ec2InstanceID: "i-abc123", Status: "ACTIVE", AgentConnected: true, AgentVersion: "1.80.0", RunningTasksCount: 3, PendingTasksCount: 1},
+		{Ec2InstanceID: "i-def456", Status: "DRAINING", AgentConnected: false, AgentVersion: "1.79.0"},
+	}
+
+	out := formatECSContainerInstances(instances)
+
+	for _, want := range []string{"i-abc123", "ACTIVE", "connected", "i-def456", "DRAINING", "disconnected"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("formatECSContainerInstances() missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestFormatECSContainerInstancesEmpty(t *testing.T) {
+	out := formatECSContainerInstances(nil)
+
+	if !strings.Contains(out, "Fargate-only") {
+		t.Errorf("formatECSContainerInstances(nil) should mention Fargate-only cluster, got:\n%s", out)
+	}
+}
+
 func TestFormatECSServiceConfigWithTargetHealth(t *testing.T) {
 	s := &aws.ECSService{
 		Name: "web",

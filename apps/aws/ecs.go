@@ -172,6 +172,18 @@ type ECSClusterData struct {
 	Tags     map[string]string
 }
 
+// ECSContainerInstance represents one registered EC2 host backing an
+// EC2-launch-type cluster (contract §2.10 MEDIUM parity: Fargate-only
+// clusters register none, so an empty list is the normal, non-error case).
+type ECSContainerInstance struct {
+	Ec2InstanceID     string
+	Status            string // ACTIVE, DRAINING, REGISTERING, ...
+	AgentConnected    bool
+	AgentVersion      string
+	RunningTasksCount int32
+	PendingTasksCount int32
+}
+
 // ECSTaskDefinitionRevision is one revision within a task definition family.
 type ECSTaskDefinitionRevision struct {
 	Arn      string
@@ -739,6 +751,66 @@ func (c *Client) listClusterTags(ctx context.Context, clusterName string) (map[s
 		}
 	}
 	return tags, nil
+}
+
+// ListContainerInstances returns the registered EC2 hosts for a cluster
+// (nil, nil for Fargate-only clusters — ListContainerInstances legitimately
+// returns zero ARNs there, not an error).
+func (c *Client) ListContainerInstances(ctx context.Context, clusterName string) ([]ECSContainerInstance, error) {
+	if c.ECS == nil {
+		return nil, fmt.Errorf("ECS client not initialized")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+
+	var arns []string
+	var nextToken *string
+	for {
+		out, err := c.ECS.ListContainerInstances(ctx, &ecs.ListContainerInstancesInput{
+			Cluster:   &clusterName,
+			NextToken: nextToken,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to list container instances: %w", err)
+		}
+		arns = append(arns, out.ContainerInstanceArns...)
+		if out.NextToken == nil {
+			break
+		}
+		nextToken = out.NextToken
+	}
+	if len(arns) == 0 {
+		return nil, nil
+	}
+
+	var instances []ECSContainerInstance
+	for _, group := range chunkStrings(arns, 100) {
+		descOut, err := c.ECS.DescribeContainerInstances(ctx, &ecs.DescribeContainerInstancesInput{
+			Cluster:            &clusterName,
+			ContainerInstances: group,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to describe container instances: %w", err)
+		}
+		for _, ci := range descOut.ContainerInstances {
+			instance := ECSContainerInstance{
+				Ec2InstanceID:     getString(ci.Ec2InstanceId),
+				Status:            getString(ci.Status),
+				AgentConnected:    ci.AgentConnected,
+				RunningTasksCount: ci.RunningTasksCount,
+				PendingTasksCount: ci.PendingTasksCount,
+			}
+			if ci.VersionInfo != nil {
+				instance.AgentVersion = getString(ci.VersionInfo.AgentVersion)
+			}
+			instances = append(instances, instance)
+		}
+	}
+
+	return instances, nil
 }
 
 // ListTaskDefinitionFamilies returns all task definition family names (for

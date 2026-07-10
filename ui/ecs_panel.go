@@ -113,6 +113,7 @@ func (gui *Gui) getECSPanel() *panels.SideListPanel[*ecsRow] {
 				default: // clusters
 					return []panels.MainTab[*ecsRow]{
 						{Key: "config", Title: "Config", Render: gui.renderECSClusterConfig},
+						{Key: "instances", Title: "Instances", Render: gui.renderECSClusterInstances},
 						{Key: "tags", Title: "Tags", Render: gui.renderECSClusterTags},
 					}
 				}
@@ -247,6 +248,54 @@ func (gui *Gui) renderECSClusterTags(row *ecsRow) tasks.TaskFunc {
 		}
 		gui.RenderStringMain(utils.FormatMap(0, data.Tags))
 	}})
+}
+
+// renderECSClusterInstances lists registered EC2 hosts for EC2-launch-type
+// clusters (contract §2.10 MEDIUM parity). Fargate-only clusters legitimately
+// return an empty list, not an error — handled by formatECSContainerInstances.
+func (gui *Gui) renderECSClusterInstances(row *ecsRow) tasks.TaskFunc {
+	c := row.Cluster
+	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
+		gen := gui.Gen
+		fetchCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		instances, err := gui.Client.ListContainerInstances(fetchCtx, c.Name)
+		if gen != gui.Gen {
+			return
+		}
+		if err != nil {
+			gui.RenderStringMain("error loading container instances: " + err.Error())
+			return
+		}
+		gui.RenderStringMain(formatECSContainerInstances(instances))
+	}})
+}
+
+func formatECSContainerInstances(instances []aws.ECSContainerInstance) string {
+	if len(instances) == 0 {
+		return "no container instances (Fargate-only cluster)\n"
+	}
+	sort.Slice(instances, func(i, j int) bool { return instances[i].Ec2InstanceID < instances[j].Ec2InstanceID })
+
+	rows := make([][]string, len(instances))
+	for i, ci := range instances {
+		agent := "connected"
+		if !ci.AgentConnected {
+			agent = "disconnected"
+		}
+		rows[i] = []string{
+			ci.Ec2InstanceID,
+			ci.Status,
+			agent,
+			ci.AgentVersion,
+			fmt.Sprintf("%d running / %d pending", ci.RunningTasksCount, ci.PendingTasksCount),
+		}
+	}
+	table, err := utils.RenderTable(rows)
+	if err != nil {
+		return err.Error()
+	}
+	return table
 }
 
 // renderECSServiceConfig formats fields ListECSServices already fetched, plus
