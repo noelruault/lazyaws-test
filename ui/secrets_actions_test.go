@@ -33,6 +33,35 @@ func TestParseSecretsRecoveryWindow(t *testing.T) {
 	}
 }
 
+func TestParseSecretsRegionList(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		want    []string
+		wantErr bool
+	}{
+		{name: "single", input: "us-west-2", want: []string{"us-west-2"}},
+		{name: "comma-separated with spaces", input: "us-west-2, eu-west-1 ,ap-southeast-1", want: []string{"us-west-2", "eu-west-1", "ap-southeast-1"}},
+		{name: "blank", input: "", wantErr: true},
+		{name: "only commas", input: " , ,", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseSecretsRegionList(tt.input)
+			if tt.wantErr != (err != nil) {
+				t.Fatalf("parseSecretsRegionList(%q) error = %v, wantErr %v", tt.input, err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if strings.Join(got, ",") != strings.Join(tt.want, ",") {
+				t.Errorf("parseSecretsRegionList(%q) = %v, want %v", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSecretsDeletePrompt(t *testing.T) {
 	if got := secretsDeletePrompt("db-password", 0); !strings.Contains(got, "db-password") || !strings.Contains(got, "30 days (AWS default)") {
 		t.Errorf("secretsDeletePrompt(default) = %q", got)

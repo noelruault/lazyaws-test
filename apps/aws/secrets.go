@@ -217,6 +217,46 @@ func (c *Client) RestoreSecret(ctx context.Context, name string) error {
 	return err
 }
 
+// ReplicateSecretToRegions adds replica regions for an existing secret.
+func (c *Client) ReplicateSecretToRegions(ctx context.Context, name string, regions []string) error {
+	if c.Secrets == nil {
+		return fmt.Errorf("Secrets Manager client not initialized")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+
+	addRegions := make([]secretsmanagertypes.ReplicaRegionType, len(regions))
+	for i, r := range regions {
+		addRegions[i] = secretsmanagertypes.ReplicaRegionType{Region: aws.String(r)}
+	}
+	_, err := c.Secrets.ReplicateSecretToRegions(ctx, &secretsmanager.ReplicateSecretToRegionsInput{
+		SecretId:          aws.String(name),
+		AddReplicaRegions: addRegions,
+	})
+	return err
+}
+
+// RemoveSecretReplicaRegions removes replica regions from an existing secret.
+func (c *Client) RemoveSecretReplicaRegions(ctx context.Context, name string, regions []string) error {
+	if c.Secrets == nil {
+		return fmt.Errorf("Secrets Manager client not initialized")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+
+	_, err := c.Secrets.RemoveRegionsFromReplication(ctx, &secretsmanager.RemoveRegionsFromReplicationInput{
+		SecretId:             aws.String(name),
+		RemoveReplicaRegions: regions,
+	})
+	return err
+}
+
 // GetSecretValueString fetches the plaintext secret value, deferred to the
 // moment the user reveals it. Returns the raw string and, when the value is
 // JSON, a pretty-printed rendering.

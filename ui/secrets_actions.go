@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/fatih/color"
@@ -33,7 +34,11 @@ func (gui *Gui) handleSecretsActionsMenu(g *gocui.Gui, v *gocui.View) error {
 		items = append(items,
 			&types.MenuItem{Label: "Rotate secret immediately", OnPress: func() error { return gui.handleSecretsRotate(secret) }},
 			&types.MenuItem{Label: "Delete secret", OnPress: func() error { return gui.handleSecretsDelete(secret) }},
+			&types.MenuItem{Label: "Add replica region(s)", OnPress: func() error { return gui.handleSecretsAddReplicaRegions(secret) }},
 		)
+		if secret.HasReplication {
+			items = append(items, &types.MenuItem{Label: "Remove replica region(s)", OnPress: func() error { return gui.handleSecretsRemoveReplicaRegions(secret) }})
+		}
 	}
 
 	return gui.Menu(CreateMenuOptions{Title: "Secrets actions", Items: items})
@@ -92,6 +97,60 @@ func secretsDeletePrompt(name string, days int64) string {
 	}
 	prompt := fmt.Sprintf("Delete %s after a %s recovery window? Restore via the actions menu before then, or it's gone for good.", name, window)
 	return color.New(color.FgRed).SprintFunc()(prompt)
+}
+
+// handleSecretsAddReplicaRegions prompts for one or more comma-separated
+// region codes then confirms before calling ReplicateSecretToRegions. The
+// result shows up in the existing Replication block on the Config tab, no
+// separate confirmation view needed.
+func (gui *Gui) handleSecretsAddReplicaRegions(secret *aws.SecretSummary) error {
+	return gui.createPromptPanel(fmt.Sprintf("Region(s) to add for %s (comma-separated)", secret.Name), func(g *gocui.Gui, v *gocui.View) error {
+		regions, err := parseSecretsRegionList(gui.trimmedContent(v))
+		if err != nil {
+			return gui.createErrorPanel(err.Error())
+		}
+		return gui.createConfirmationPanel("Add replica region(s)", fmt.Sprintf("Replicate %s to %s?", secret.Name, strings.Join(regions, ", ")), func(g *gocui.Gui, v *gocui.View) error {
+			return gui.WithWaitingStatus("adding replica region(s)", func() error {
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				return gui.Client.ReplicateSecretToRegions(ctx, secret.Name, regions)
+			})
+		}, nil)
+	})
+}
+
+// handleSecretsRemoveReplicaRegions mirrors the add flow but removes replica
+// regions instead.
+func (gui *Gui) handleSecretsRemoveReplicaRegions(secret *aws.SecretSummary) error {
+	return gui.createPromptPanel(fmt.Sprintf("Region(s) to remove for %s (comma-separated)", secret.Name), func(g *gocui.Gui, v *gocui.View) error {
+		regions, err := parseSecretsRegionList(gui.trimmedContent(v))
+		if err != nil {
+			return gui.createErrorPanel(err.Error())
+		}
+		return gui.createConfirmationPanel("Remove replica region(s)", fmt.Sprintf("Remove replication of %s from %s?", secret.Name, strings.Join(regions, ", ")), func(g *gocui.Gui, v *gocui.View) error {
+			return gui.WithWaitingStatus("removing replica region(s)", func() error {
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				return gui.Client.RemoveSecretReplicaRegions(ctx, secret.Name, regions)
+			})
+		}, nil)
+	})
+}
+
+// parseSecretsRegionList splits a comma-separated region list, trimming
+// whitespace and rejecting an empty result.
+func parseSecretsRegionList(input string) ([]string, error) {
+	var regions []string
+	for _, part := range strings.Split(input, ",") {
+		r := strings.TrimSpace(part)
+		if r != "" {
+			regions = append(regions, r)
+		}
+	}
+	if len(regions) == 0 {
+		return nil, fmt.Errorf("at least one region code is required")
+	}
+	return regions, nil
 }
 
 func (gui *Gui) handleSecretsRestore(secret *aws.SecretSummary) error {

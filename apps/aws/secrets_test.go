@@ -24,4 +24,10 @@ func TestSecretsMutationsGuardNilClient(t *testing.T) {
 	if _, err := c.ListSecrets(ctx, false); err == nil {
 		t.Error("ListSecrets() with nil Secrets client should error")
 	}
+	if err := c.ReplicateSecretToRegions(ctx, "db-password", []string{"us-west-2"}); err == nil {
+		t.Error("ReplicateSecretToRegions() with nil Secrets client should error")
+	}
+	if err := c.RemoveSecretReplicaRegions(ctx, "db-password", []string{"us-west-2"}); err == nil {
+		t.Error("RemoveSecretReplicaRegions() with nil Secrets client should error")
+	}
 }
