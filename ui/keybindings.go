@@ -174,6 +174,7 @@ func (gui *Gui) GetInitialKeybindings() []*Binding {
 		&Binding{ViewName: "ecs", Key: gocui.KeyEnter, Handler: gui.handleECSDrillDown, Description: "drill down"},
 		&Binding{ViewName: "ecs", Key: gocui.KeyEsc, Handler: gui.handleECSEscape, Description: "drill up"},
 		&Binding{ViewName: "ec2", Key: 'm', Handler: gui.handleEC2ActionsMenu, Description: "actions menu"},
+		&Binding{ViewName: "ec2", Key: 'c', Handler: gui.handleEC2Connect, Description: "connect via SSM"},
 	)
 
 	for _, panel := range gui.allSidePanels() {
