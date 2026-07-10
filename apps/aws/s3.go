@@ -825,6 +825,20 @@ func toLower(s string) string {
 }
 
 // NotificationConfig represents S3 event notification configurations (Lambda/SQS/SNS).
+// BucketReplication represents a replication rule for cross-region replication (CRR) or same-region replication (SRR)
+type BucketReplication struct {
+	Rules []ReplicationRule
+}
+
+// ReplicationRule represents a single replication rule
+type ReplicationRule struct {
+	ID                string // Rule identifier
+	Status            string // Enabled or Disabled
+	DestinationBucket string // Destination bucket name (ARN)
+	DestinationRegion string // Destination bucket region (extracted from ARN or config)
+	ReplicationType   string // ALL or filter-based
+}
+
 type NotificationConfig struct {
 	LambdaFunctions []LambdaNotification
 	Topics          []SNSNotification
@@ -944,6 +958,57 @@ func (c *Client) GetBucketNotificationConfiguration(ctx context.Context, bucketN
 	}
 
 	return cfg, nil
+}
+
+// GetBucketReplication retrieves the replication configuration for a bucket (CRR/SRR).
+// Returns nil (not an error) when no replication is configured.
+func (c *Client) GetBucketReplication(ctx context.Context, bucketName string) (*BucketReplication, error) {
+	input := &s3.GetBucketReplicationInput{
+		Bucket: &bucketName,
+	}
+
+	result, err := c.S3.GetBucketReplication(ctx, input)
+	if isAPIErrorCode(err, "ReplicationConfigurationNotFoundError") {
+		// No replication configured is not an error
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get bucket replication configuration: %w", err)
+	}
+
+	rep := &BucketReplication{
+		Rules: make([]ReplicationRule, len(result.ReplicationConfiguration.Rules)),
+	}
+
+	for i, rule := range result.ReplicationConfiguration.Rules {
+		destBucketARN := getString(rule.Destination.Bucket)
+		// ponytail: destination region is not in the ARN. Querying it per rule adds latency.
+		// For v1, mark as "remote" (defer full region detection to v2 if needed).
+		destRegion := "remote"
+		if destBucketARN == "" {
+			destRegion = "unknown"
+		}
+
+		status := "Unknown"
+		if rule.Status != "" {
+			status = string(rule.Status)
+		}
+
+		rep.Rules[i] = ReplicationRule{
+			ID:                getString(rule.ID),
+			Status:            status,
+			DestinationBucket: destBucketARN,
+			DestinationRegion: destRegion,
+			ReplicationType:   "All", // ponytail: filter-based detection deferred, assume all for v1
+		}
+	}
+
+	// Return nil if there are no replication rules
+	if len(rep.Rules) == 0 {
+		return nil, nil
+	}
+
+	return rep, nil
 }
 
 func contains(s, substr string) bool {

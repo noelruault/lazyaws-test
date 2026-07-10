@@ -113,10 +113,11 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 		objectLock, _ := gui.Client.GetBucketObjectLockConfiguration(fetchCtx, name)
 		uploads, _ := gui.Client.ListMultipartUploads(fetchCtx, name)
 		logging, _ := gui.Client.GetBucketLogging(fetchCtx, name)
+		replication, _ := gui.Client.GetBucketReplication(fetchCtx, name)
 		if gen != gui.Gen {
 			return
 		}
-		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, objectLock, uploads, logging, "computing…"))
+		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, objectLock, uploads, logging, replication, "computing…"))
 
 		sizeCtx, sizeCancel := context.WithTimeout(ctx, 60*time.Second)
 		defer sizeCancel()
@@ -128,11 +129,11 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 		if sizeErr == nil {
 			sizeStr = fmt.Sprintf("%s (%d objects)", formatByteCount(float64(size)), count)
 		}
-		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, objectLock, uploads, logging, sizeStr))
+		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, objectLock, uploads, logging, replication, sizeStr))
 	}})
 }
 
-func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock, notifications *aws.NotificationConfig, encryption *aws.BucketEncryption, objectLock *aws.ObjectLockConfiguration, uploads []aws.S3MultipartUpload, logging *aws.BucketLogging, size string) string {
+func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock, notifications *aws.NotificationConfig, encryption *aws.BucketEncryption, objectLock *aws.ObjectLockConfiguration, uploads []aws.S3MultipartUpload, logging *aws.BucketLogging, replication *aws.BucketReplication, size string) string {
 	out := utils.FormatMap(0, map[string]string{
 		"Name":       name,
 		"Region":     region,
@@ -227,6 +228,18 @@ func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock,
 		out += fmt.Sprintf("  Target Bucket: %s\n", logging.TargetBucket)
 		if logging.TargetPrefix != "" {
 			out += fmt.Sprintf("  Target Prefix: %s\n", logging.TargetPrefix)
+		}
+	}
+
+	out += "\nReplication Rules:\n"
+	if replication == nil || len(replication.Rules) == 0 {
+		out += "not configured\n"
+	} else {
+		for _, rule := range replication.Rules {
+			out += fmt.Sprintf("  [%s] Status: %s\n", rule.ID, rule.Status)
+			out += fmt.Sprintf("    Destination: %s\n", rule.DestinationBucket)
+			out += fmt.Sprintf("    Region: %s\n", rule.DestinationRegion)
+			out += fmt.Sprintf("    Type: %s\n", rule.ReplicationType)
 		}
 	}
 
