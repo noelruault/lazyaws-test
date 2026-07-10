@@ -1,0 +1,284 @@
+2026-07-07 14:49:26 [LazydockerTuiReview] start: up to 100000 cycles (acct --1, target /Users/noelruault/go/src/github.com/noelruault/lazyaws-review, branch lazydocker-tui-review)
+2026-07-07 14:49:26 [LazydockerTuiReview] [--1] cycle 1/100000 — building next ticket
+2026-07-07 14:50:32 [LazydockerTuiReview] [--1] cycle 1 done in 1m5s — approved s1-deps-gocuia
+2026-07-07 14:50:37 [LazydockerTuiReview] [--1] cycle 2/100000 — building next ticket
+2026-07-07 14:51:41 [LazydockerTuiReview] [--1] cycle 2 done in 1m5s — approved s1-tasks-manager
+2026-07-07 14:51:46 [LazydockerTuiReview] [--1] cycle 3/100000 — building next ticket
+2026-07-07 14:52:39 [LazydockerTuiReview] [--1] cycle 3 done in 53s — approved s1-panels-filteredlist
+2026-07-07 14:52:44 [LazydockerTuiReview] [--1] cycle 4/100000 — building next ticket
+2026-07-07 14:54:04 [LazydockerTuiReview] [--1] cycle 4 done in 1m20s — approved s1-panels-sidelist
+2026-07-07 14:54:09 [LazydockerTuiReview] [--1] cycle 5/100000 — building next ticket
+2026-07-07 14:54:09 [LazydockerTuiReview] FATAL: no prompt file /Users/noelruault/go/src/github.com/noelruault/macos-widgets/loopctl/loops/lazydocker-tui-review.prompt
+2026-07-07 14:57:34 [LazydockerTuiReview] start: up to 100000 cycles (acct --1, target /Users/noelruault/go/src/github.com/noelruault/lazyaws-review, branch lazydocker-tui-review)
+2026-07-07 14:57:34 [LazydockerTuiReview] [--1] cycle 1/100000 — building next ticket
+2026-07-07 14:59:19 [LazydockerTuiReview] [--1] cycle 1 done in 1m45s — approved s1-presentation-skeleton
+2026-07-07 14:59:24 [LazydockerTuiReview] [--1] cycle 2/100000 — building next ticket
+2026-07-07 14:59:26 [LazydockerTuiReview] account --1 limited — failing over to --2 (no cycle consumed)
+2026-07-07 14:59:26 [LazydockerTuiReview] [--2] cycle 2/100000 — building next ticket
+2026-07-07 14:59:59 [LazydockerTuiReview] [--2] cycle 2 done in 33s — nothing new to review
+2026-07-07 15:00:04 [LazydockerTuiReview] [--2] cycle 3/100000 — building next ticket
+2026-07-07 15:00:21 [LazydockerTuiReview] [--2] cycle 3 done in 17s — nothing new to review
+2026-07-07 15:00:26 [LazydockerTuiReview] [--2] cycle 4/100000 — building next ticket
+2026-07-07 15:00:52 [LazydockerTuiReview] [--2] cycle 4 done in 25s — nothing new to review
+2026-07-07 15:00:57 [LazydockerTuiReview] [--2] cycle 5/100000 — building next ticket
+2026-07-07 15:01:22 [LazydockerTuiReview] [--2] cycle 5 done in 25s — nothing new to review
+2026-07-07 15:01:27 [LazydockerTuiReview] [--2] cycle 6/100000 — building next ticket
+2026-07-07 15:01:52 [LazydockerTuiReview] [--2] cycle 6 done in 26s — nothing new to review
+2026-07-07 15:01:58 [LazydockerTuiReview] [--2] cycle 7/100000 — building next ticket
+2026-07-07 15:02:24 [LazydockerTuiReview] [--2] cycle 7 done in 26s — nothing new to review
+2026-07-07 15:02:29 [LazydockerTuiReview] [--2] cycle 8/100000 — building next ticket
+2026-07-07 15:02:47 [LazydockerTuiReview] [--2] cycle 8 done in 18s — nothing new to review
+2026-07-07 15:02:53 [LazydockerTuiReview] [--2] cycle 9/100000 — building next ticket
+2026-07-07 15:03:18 [LazydockerTuiReview] [--2] cycle 9 done in 26s — nothing new to review
+2026-07-07 15:03:24 [LazydockerTuiReview] [--2] cycle 10/100000 — building next ticket
+2026-07-07 15:03:56 [LazydockerTuiReview] [--2] cycle 10 done in 32s — nothing new to review
+2026-07-07 15:04:01 [LazydockerTuiReview] [--2] cycle 11/100000 — building next ticket
+2026-07-07 15:04:30 [LazydockerTuiReview] [--2] cycle 11 done in 29s — nothing new to review
+2026-07-07 15:04:35 [LazydockerTuiReview] [--2] cycle 12/100000 — building next ticket
+2026-07-07 15:04:56 [LazydockerTuiReview] [--2] cycle 12 done in 21s — nothing new to review
+2026-07-07 15:05:02 [LazydockerTuiReview] [--2] cycle 13/100000 — building next ticket
+2026-07-07 15:05:27 [LazydockerTuiReview] [--2] cycle 13 done in 25s — nothing new to review
+2026-07-07 15:05:32 [LazydockerTuiReview] [--2] cycle 14/100000 — building next ticket
+2026-07-07 15:05:51 [LazydockerTuiReview] [--2] cycle 14 done in 19s — nothing new to review
+2026-07-07 15:05:56 [LazydockerTuiReview] [--2] cycle 15/100000 — building next ticket
+2026-07-07 15:06:31 [LazydockerTuiReview] [--2] cycle 15 done in 35s — nothing new to review
+2026-07-07 15:06:36 [LazydockerTuiReview] [--2] cycle 16/100000 — building next ticket
+2026-07-07 15:06:54 [LazydockerTuiReview] [--2] cycle 16 done in 18s — nothing new to review
+2026-07-07 15:06:59 [LazydockerTuiReview] [--2] cycle 17/100000 — building next ticket
+2026-07-07 15:07:19 [LazydockerTuiReview] [--2] cycle 17 done in 20s — nothing new to review
+2026-07-07 15:07:25 [LazydockerTuiReview] [--2] cycle 18/100000 — building next ticket
+2026-07-07 15:07:32 [LazydockerTuiReview] [--2] cycle 18 done in 7s — The user opened a fresh terminal and has not typed a message yet; the transcript so far is history from an earlier session. Reply to their most recent applicable request. If everything is already handled, don't retry tool calls that have already run or re-answer questions already resolved; just give a status check.
+2026-07-07 15:07:37 [LazydockerTuiReview] [--2] cycle 19/100000 — building next ticket
+2026-07-07 15:08:02 [LazydockerTuiReview] [--2] cycle 19 done in 25s — nothing new to review
+2026-07-07 15:08:07 [LazydockerTuiReview] [--2] cycle 20/100000 — building next ticket
+2026-07-07 15:08:33 [LazydockerTuiReview] [--2] cycle 20 done in 27s — nothing new to review
+2026-07-07 15:08:38 [LazydockerTuiReview] [--2] cycle 21/100000 — building next ticket
+2026-07-07 15:09:03 [LazydockerTuiReview] [--2] cycle 21 done in 24s — nothing new to review
+2026-07-07 15:09:08 [LazydockerTuiReview] [--2] cycle 22/100000 — building next ticket
+2026-07-07 15:09:26 [LazydockerTuiReview] [--2] cycle 22 done in 18s — nothing new to review
+2026-07-07 15:09:31 [LazydockerTuiReview] [--2] cycle 23/100000 — building next ticket
+2026-07-07 15:10:09 [LazydockerTuiReview] [--2] cycle 23 done in 37s — nothing new to review
+2026-07-07 15:10:14 [LazydockerTuiReview] [--2] cycle 24/100000 — building next ticket
+2026-07-07 15:10:31 [LazydockerTuiReview] [--2] cycle 24 done in 17s — nothing new to review
+2026-07-07 15:10:36 [LazydockerTuiReview] [--2] cycle 25/100000 — building next ticket
+2026-07-07 15:10:53 [LazydockerTuiReview] [--2] cycle 25 done in 16s — nothing new to review
+2026-07-07 15:10:58 [LazydockerTuiReview] [--2] cycle 26/100000 — building next ticket
+2026-07-07 15:11:15 [LazydockerTuiReview] [--2] cycle 26 done in 18s — nothing new to review
+2026-07-07 15:11:21 [LazydockerTuiReview] [--2] cycle 27/100000 — building next ticket
+2026-07-07 15:11:55 [LazydockerTuiReview] [--2] cycle 27 done in 35s — nothing new to review
+2026-07-07 15:12:00 [LazydockerTuiReview] [--2] cycle 28/100000 — building next ticket
+2026-07-07 15:12:18 [LazydockerTuiReview] [--2] cycle 28 done in 17s — nothing new to review
+2026-07-07 15:12:23 [LazydockerTuiReview] [--2] cycle 29/100000 — building next ticket
+2026-07-07 15:12:40 [LazydockerTuiReview] [--2] cycle 29 done in 17s — nothing new to review
+2026-07-07 15:12:45 [LazydockerTuiReview] [--2] cycle 30/100000 — building next ticket
+2026-07-07 15:13:15 [LazydockerTuiReview] [--2] cycle 30 done in 29s — nothing new to review
+2026-07-07 15:13:20 [LazydockerTuiReview] [--2] cycle 31/100000 — building next ticket
+2026-07-07 15:13:53 [LazydockerTuiReview] [--2] cycle 31 done in 33s — nothing new to review
+2026-07-07 15:13:58 [LazydockerTuiReview] [--2] cycle 32/100000 — building next ticket
+2026-07-07 15:14:21 [LazydockerTuiReview] [--2] cycle 32 done in 23s — nothing new to review
+2026-07-07 15:14:26 [LazydockerTuiReview] [--2] cycle 33/100000 — building next ticket
+2026-07-07 15:14:45 [LazydockerTuiReview] [--2] cycle 33 done in 19s — nothing new to review
+2026-07-07 15:14:51 [LazydockerTuiReview] [--2] cycle 34/100000 — building next ticket
+2026-07-07 15:15:20 [LazydockerTuiReview] [--2] cycle 34 done in 29s — nothing new to review
+2026-07-07 15:15:25 [LazydockerTuiReview] [--2] cycle 35/100000 — building next ticket
+2026-07-07 15:15:54 [LazydockerTuiReview] [--2] cycle 35 done in 29s — nothing new to review
+2026-07-07 15:15:59 [LazydockerTuiReview] [--2] cycle 36/100000 — building next ticket
+2026-07-07 15:16:13 [LazydockerTuiReview] account --2 limited — failing over to --1 (no cycle consumed)
+2026-07-07 15:16:13 [LazydockerTuiReview] [--1] cycle 36/100000 — building next ticket
+2026-07-07 15:16:15 [LazydockerTuiReview] both accounts limited — waiting 1800s for reset (no cycle consumed)
+2026-07-07 15:46:16 [LazydockerTuiReview] [--1] cycle 36/100000 — building next ticket
+2026-07-07 15:46:18 [LazydockerTuiReview] account --1 limited — failing over to --2 (no cycle consumed)
+2026-07-07 15:46:18 [LazydockerTuiReview] [--2] cycle 36/100000 — building next ticket
+2026-07-07 15:46:21 [LazydockerTuiReview] both accounts limited — waiting 1800s for reset (no cycle consumed)
+2026-07-07 16:16:21 [LazydockerTuiReview] [--2] cycle 36/100000 — building next ticket
+2026-07-07 16:16:23 [LazydockerTuiReview] account --2 limited — failing over to --1 (no cycle consumed)
+2026-07-07 16:16:24 [LazydockerTuiReview] [--1] cycle 36/100000 — building next ticket
+2026-07-07 16:16:26 [LazydockerTuiReview] both accounts limited — waiting 1800s for reset (no cycle consumed)
+2026-07-07 20:08:06 [LazydockerTuiReview] [--1] cycle 36/100000 — building next ticket
+2026-07-07 20:08:26 [LazydockerTuiReview] [--1] cycle 36 done in 20s — nothing new to review
+2026-07-07 20:08:31 [LazydockerTuiReview] [--1] cycle 37/100000 — building next ticket
+2026-07-07 20:08:46 [LazydockerTuiReview] [--1] cycle 37 done in 15s — nothing new to review
+2026-07-07 20:08:52 [LazydockerTuiReview] [--1] cycle 38/100000 — building next ticket
+2026-07-07 20:09:13 [LazydockerTuiReview] [--1] cycle 38 done in 21s — nothing new to review
+2026-07-07 20:09:18 [LazydockerTuiReview] [--1] cycle 39/100000 — building next ticket
+2026-07-07 20:09:33 [LazydockerTuiReview] [--1] cycle 39 done in 15s — nothing new to review
+2026-07-07 20:09:38 [LazydockerTuiReview] [--1] cycle 40/100000 — building next ticket
+2026-07-07 20:09:53 [LazydockerTuiReview] [--1] cycle 40 done in 14s — nothing new to review
+2026-07-07 20:09:58 [LazydockerTuiReview] [--1] cycle 41/100000 — building next ticket
+2026-07-07 20:10:13 [LazydockerTuiReview] [--1] cycle 41 done in 15s — nothing new to review
+2026-07-07 20:10:18 [LazydockerTuiReview] [--1] cycle 42/100000 — building next ticket
+2026-07-07 20:10:32 [LazydockerTuiReview] [--1] cycle 42 done in 14s — nothing new to review
+2026-07-07 20:10:37 [LazydockerTuiReview] [--1] cycle 43/100000 — building next ticket
+2026-07-07 20:10:54 [LazydockerTuiReview] [--1] cycle 43 done in 17s — **nothing new to review**
+2026-07-07 20:10:59 [LazydockerTuiReview] [--1] cycle 44/100000 — building next ticket
+2026-07-07 20:11:36 [LazydockerTuiReview] [--1] cycle 44 done in 37s — nothing new to review
+2026-07-07 20:11:41 [LazydockerTuiReview] [--1] cycle 45/100000 — building next ticket
+2026-07-07 20:11:54 [LazydockerTuiReview] [--1] cycle 45 done in 13s — nothing new to review
+2026-07-07 20:11:59 [LazydockerTuiReview] [--1] cycle 46/100000 — building next ticket
+2026-07-07 20:12:18 [LazydockerTuiReview] [--1] cycle 46 done in 19s — nothing new to review
+2026-07-07 20:12:23 [LazydockerTuiReview] [--1] cycle 47/100000 — building next ticket
+2026-07-07 20:12:36 [LazydockerTuiReview] [--1] cycle 47 done in 13s — nothing new to review
+2026-07-07 20:12:42 [LazydockerTuiReview] [--1] cycle 48/100000 — building next ticket
+2026-07-07 20:13:03 [LazydockerTuiReview] [--1] cycle 48 done in 22s — nothing new to review
+2026-07-07 20:13:09 [LazydockerTuiReview] [--1] cycle 49/100000 — building next ticket
+2026-07-07 20:13:21 [LazydockerTuiReview] [--1] cycle 49 done in 12s — nothing new to review
+2026-07-07 20:13:26 [LazydockerTuiReview] [--1] cycle 50/100000 — building next ticket
+2026-07-07 20:13:43 [LazydockerTuiReview] [--1] cycle 50 done in 17s — nothing new to review
+2026-07-07 20:13:48 [LazydockerTuiReview] [--1] cycle 51/100000 — building next ticket
+2026-07-07 20:14:07 [LazydockerTuiReview] [--1] cycle 51 done in 19s — nothing new to review
+2026-07-07 20:14:12 [LazydockerTuiReview] [--1] cycle 52/100000 — building next ticket
+2026-07-07 20:14:29 [LazydockerTuiReview] [--1] cycle 52 done in 17s — nothing new to review
+2026-07-07 20:14:34 [LazydockerTuiReview] [--1] cycle 53/100000 — building next ticket
+2026-07-07 20:14:52 [LazydockerTuiReview] [--1] cycle 53 done in 18s — nothing new to review
+2026-07-07 20:14:57 [LazydockerTuiReview] [--1] cycle 54/100000 — building next ticket
+2026-07-07 20:15:13 [LazydockerTuiReview] [--1] cycle 54 done in 16s — nothing new to review
+2026-07-07 20:15:18 [LazydockerTuiReview] [--1] cycle 55/100000 — building next ticket
+2026-07-07 20:15:38 [LazydockerTuiReview] [--1] cycle 55 done in 20s — nothing new to review
+2026-07-07 20:15:43 [LazydockerTuiReview] [--1] cycle 56/100000 — building next ticket
+2026-07-07 20:16:03 [LazydockerTuiReview] [--1] cycle 56 done in 19s — nothing new to review
+2026-07-07 20:16:08 [LazydockerTuiReview] [--1] cycle 57/100000 — building next ticket
+2026-07-07 20:16:23 [LazydockerTuiReview] [--1] cycle 57 done in 15s — nothing new to review
+2026-07-07 20:16:28 [LazydockerTuiReview] [--1] cycle 58/100000 — building next ticket
+2026-07-07 20:16:43 [LazydockerTuiReview] [--1] cycle 58 done in 16s — nothing new to review
+2026-07-07 20:16:48 [LazydockerTuiReview] [--1] cycle 59/100000 — building next ticket
+2026-07-07 20:17:03 [LazydockerTuiReview] [--1] cycle 59 done in 15s — nothing new to review
+2026-07-07 20:17:08 [LazydockerTuiReview] [--1] cycle 60/100000 — building next ticket
+2026-07-07 20:17:22 [LazydockerTuiReview] [--1] cycle 60 done in 13s — nothing new to review
+2026-07-07 20:17:27 [LazydockerTuiReview] [--1] cycle 61/100000 — building next ticket
+2026-07-07 20:17:42 [LazydockerTuiReview] [--1] cycle 61 done in 15s — nothing new to review
+2026-07-07 20:17:47 [LazydockerTuiReview] [--1] cycle 62/100000 — building next ticket
+2026-07-07 20:18:04 [LazydockerTuiReview] [--1] cycle 62 done in 17s — nothing new to review
+2026-07-07 20:18:09 [LazydockerTuiReview] [--1] cycle 63/100000 — building next ticket
+2026-07-07 20:18:21 [LazydockerTuiReview] [--1] cycle 63 done in 12s — nothing new to review
+2026-07-07 20:18:26 [LazydockerTuiReview] [--1] cycle 64/100000 — building next ticket
+2026-07-07 20:18:42 [LazydockerTuiReview] [--1] cycle 64 done in 16s — nothing new to review
+2026-07-07 20:18:47 [LazydockerTuiReview] [--1] cycle 65/100000 — building next ticket
+2026-07-07 20:19:03 [LazydockerTuiReview] [--1] cycle 65 done in 16s — nothing new to review
+2026-07-07 20:19:08 [LazydockerTuiReview] [--1] cycle 66/100000 — building next ticket
+2026-07-07 20:19:33 [LazydockerTuiReview] [--1] cycle 66 done in 25s — nothing new to review
+2026-07-07 20:19:39 [LazydockerTuiReview] [--1] cycle 67/100000 — building next ticket
+2026-07-07 20:20:00 [LazydockerTuiReview] [--1] cycle 67 done in 21s — nothing new to review
+2026-07-07 20:20:05 [LazydockerTuiReview] [--1] cycle 68/100000 — building next ticket
+2026-07-07 20:20:22 [LazydockerTuiReview] [--1] cycle 68 done in 18s — nothing new to review
+2026-07-07 20:20:28 [LazydockerTuiReview] [--1] cycle 69/100000 — building next ticket
+2026-07-07 20:20:42 [LazydockerTuiReview] [--1] cycle 69 done in 14s — nothing new to review
+2026-07-07 20:20:47 [LazydockerTuiReview] [--1] cycle 70/100000 — building next ticket
+2026-07-07 20:21:04 [LazydockerTuiReview] [--1] cycle 70 done in 17s — nothing new to review
+2026-07-07 20:21:09 [LazydockerTuiReview] [--1] cycle 71/100000 — building next ticket
+2026-07-07 20:21:24 [LazydockerTuiReview] [--1] cycle 71 done in 15s — nothing new to review
+2026-07-07 20:21:29 [LazydockerTuiReview] [--1] cycle 72/100000 — building next ticket
+2026-07-07 20:21:43 [LazydockerTuiReview] [--1] cycle 72 done in 14s — nothing new to review
+2026-07-07 20:21:48 [LazydockerTuiReview] [--1] cycle 73/100000 — building next ticket
+2026-07-07 20:22:03 [LazydockerTuiReview] [--1] cycle 73 done in 15s — nothing new to review
+2026-07-07 20:22:08 [LazydockerTuiReview] [--1] cycle 74/100000 — building next ticket
+2026-07-07 20:22:27 [LazydockerTuiReview] [--1] cycle 74 done in 19s — nothing new to review
+2026-07-07 20:22:32 [LazydockerTuiReview] [--1] cycle 75/100000 — building next ticket
+2026-07-07 20:22:50 [LazydockerTuiReview] [--1] cycle 75 done in 18s — nothing new to review
+2026-07-07 20:22:55 [LazydockerTuiReview] [--1] cycle 76/100000 — building next ticket
+2026-07-07 20:23:12 [LazydockerTuiReview] [--1] cycle 76 done in 17s — nothing new to review
+2026-07-07 20:23:17 [LazydockerTuiReview] [--1] cycle 77/100000 — building next ticket
+2026-07-07 20:23:35 [LazydockerTuiReview] [--1] cycle 77 done in 18s — nothing new to review
+2026-07-07 20:23:40 [LazydockerTuiReview] [--1] cycle 78/100000 — building next ticket
+2026-07-07 20:23:52 [LazydockerTuiReview] [--1] cycle 78 done in 11s — nothing new to review
+2026-07-07 20:23:57 [LazydockerTuiReview] [--1] cycle 79/100000 — building next ticket
+2026-07-07 20:56:39 [LazydockerTuiReview] [--1] cycle 79 done in 10s — API Error: Connection closed mid-response. The response above may be incomplete.
+2026-07-07 21:14:27 [LazydockerTuiReview] [--1] cycle 80/100000 — building next ticket
+2026-07-07 21:32:00 [LazydockerTuiReview] [--1] cycle 80 done in 6s — API Error: Connection closed mid-response. The response above may be incomplete.
+2026-07-07 21:48:25 [LazydockerTuiReview] [--1] cycle 81/100000 — building next ticket
+2026-07-07 21:49:39 [LazydockerTuiReview] [--1] cycle 81 done in 17s — nothing new to review
+2026-07-07 21:49:44 [LazydockerTuiReview] [--1] cycle 82/100000 — building next ticket
+2026-07-07 21:49:58 [LazydockerTuiReview] [--1] cycle 82 done in 14s — nothing new to review
+2026-07-07 21:50:03 [LazydockerTuiReview] [--1] cycle 83/100000 — building next ticket
+2026-07-07 22:00:14 [LazydockerTuiReview] [--1] cycle 83 done in 41s — nothing new to review
+2026-07-07 22:00:19 [LazydockerTuiReview] [--1] cycle 84/100000 — building next ticket
+2026-07-07 22:48:46 [LazydockerTuiReview] account --1 limited — failing over to --2 (no cycle consumed)
+2026-07-07 22:48:47 [LazydockerTuiReview] [--2] cycle 84/100000 — building next ticket
+2026-07-07 23:00:19 [LazydockerTuiReview] [--2] cycle 84 done in 20s — nothing new to review
+2026-07-07 23:00:24 [LazydockerTuiReview] [--2] cycle 85/100000 — building next ticket
+2026-07-07 23:00:53 [LazydockerTuiReview] [--2] cycle 85 done in 29s — nothing new to review
+2026-07-07 23:00:58 [LazydockerTuiReview] [--2] cycle 86/100000 — building next ticket
+2026-07-07 23:01:46 [LazydockerTuiReview] [--2] cycle 86 done in 48s — nothing new to review
+2026-07-07 23:01:52 [LazydockerTuiReview] [--2] cycle 87/100000 — building next ticket
+2026-07-07 23:02:09 [LazydockerTuiReview] [--2] cycle 87 done in 17s — nothing new to review
+2026-07-07 23:02:14 [LazydockerTuiReview] [--2] cycle 88/100000 — building next ticket
+2026-07-07 23:02:32 [LazydockerTuiReview] [--2] cycle 88 done in 18s — nothing new to review
+2026-07-07 23:02:37 [LazydockerTuiReview] [--2] cycle 89/100000 — building next ticket
+2026-07-07 23:02:55 [LazydockerTuiReview] [--2] cycle 89 done in 19s — nothing new to review
+2026-07-07 23:03:00 [LazydockerTuiReview] [--2] cycle 90/100000 — building next ticket
+2026-07-07 23:03:22 [LazydockerTuiReview] [--2] cycle 90 done in 22s — nothing new to review
+2026-07-07 23:03:28 [LazydockerTuiReview] [--2] cycle 91/100000 — building next ticket
+2026-07-07 23:03:53 [LazydockerTuiReview] [--2] cycle 91 done in 25s — nothing new to review
+2026-07-07 23:03:58 [LazydockerTuiReview] [--2] cycle 92/100000 — building next ticket
+2026-07-07 23:04:17 [LazydockerTuiReview] [--2] cycle 92 done in 18s — nothing new to review
+2026-07-07 23:04:22 [LazydockerTuiReview] [--2] cycle 93/100000 — building next ticket
+2026-07-07 23:04:43 [LazydockerTuiReview] [--2] cycle 93 done in 22s — nothing new to review
+2026-07-07 23:04:49 [LazydockerTuiReview] [--2] cycle 94/100000 — building next ticket
+2026-07-07 23:05:06 [LazydockerTuiReview] [--2] cycle 94 done in 17s — nothing new to review
+2026-07-07 23:05:11 [LazydockerTuiReview] [--2] cycle 95/100000 — building next ticket
+2026-07-07 23:05:26 [LazydockerTuiReview] [--2] cycle 95 done in 15s — nothing new to review
+2026-07-07 23:05:31 [LazydockerTuiReview] [--2] cycle 96/100000 — building next ticket
+2026-07-07 23:05:50 [LazydockerTuiReview] [--2] cycle 96 done in 19s — nothing new to review
+2026-07-07 23:05:56 [LazydockerTuiReview] [--2] cycle 97/100000 — building next ticket
+2026-07-07 23:06:23 [LazydockerTuiReview] [--2] cycle 97 done in 27s — nothing new to review
+2026-07-07 23:06:28 [LazydockerTuiReview] [--2] cycle 98/100000 — building next ticket
+2026-07-07 23:06:45 [LazydockerTuiReview] [--2] cycle 98 done in 17s — nothing new to review
+2026-07-07 23:06:50 [LazydockerTuiReview] [--2] cycle 99/100000 — building next ticket
+2026-07-07 23:07:07 [LazydockerTuiReview] [--2] cycle 99 done in 17s — nothing new to review
+2026-07-07 23:07:12 [LazydockerTuiReview] [--2] cycle 100/100000 — building next ticket
+2026-07-07 23:07:35 [LazydockerTuiReview] [--2] cycle 100 done in 22s — nothing new to review
+2026-07-07 23:07:40 [LazydockerTuiReview] [--2] cycle 101/100000 — building next ticket
+2026-07-07 23:07:55 [LazydockerTuiReview] [--2] cycle 101 done in 15s — nothing new to review
+2026-07-07 23:08:01 [LazydockerTuiReview] [--2] cycle 102/100000 — building next ticket
+2026-07-07 23:08:18 [LazydockerTuiReview] [--2] cycle 102 done in 17s — nothing new to review
+2026-07-07 23:08:23 [LazydockerTuiReview] [--2] cycle 103/100000 — building next ticket
+2026-07-07 23:08:38 [LazydockerTuiReview] [--2] cycle 103 done in 15s — nothing new to review
+2026-07-07 23:08:44 [LazydockerTuiReview] [--2] cycle 104/100000 — building next ticket
+2026-07-07 23:09:02 [LazydockerTuiReview] [--2] cycle 104 done in 18s — nothing new to review
+2026-07-07 23:09:07 [LazydockerTuiReview] [--2] cycle 105/100000 — building next ticket
+2026-07-07 23:09:33 [LazydockerTuiReview] [--2] cycle 105 done in 26s — nothing new to review
+2026-07-07 23:09:38 [LazydockerTuiReview] [--2] cycle 106/100000 — building next ticket
+2026-07-07 23:10:03 [LazydockerTuiReview] [--2] cycle 106 done in 25s — nothing new to review
+2026-07-07 23:10:08 [LazydockerTuiReview] [--2] cycle 107/100000 — building next ticket
+2026-07-07 23:10:31 [LazydockerTuiReview] [--2] cycle 107 done in 22s — nothing new to review
+2026-07-07 23:10:36 [LazydockerTuiReview] [--2] cycle 108/100000 — building next ticket
+2026-07-07 23:10:58 [LazydockerTuiReview] [--2] cycle 108 done in 22s — nothing new to review
+2026-07-07 23:11:03 [LazydockerTuiReview] [--2] cycle 109/100000 — building next ticket
+2026-07-07 23:11:19 [LazydockerTuiReview] [--2] cycle 109 done in 16s — nothing new to review
+2026-07-07 23:11:25 [LazydockerTuiReview] [--2] cycle 110/100000 — building next ticket
+2026-07-07 23:11:52 [LazydockerTuiReview] [--2] cycle 110 done in 27s — nothing new to review
+2026-07-07 23:11:57 [LazydockerTuiReview] [--2] cycle 111/100000 — building next ticket
+2026-07-07 23:12:22 [LazydockerTuiReview] [--2] cycle 111 done in 25s — nothing new to review
+2026-07-07 23:12:27 [LazydockerTuiReview] [--2] cycle 112/100000 — building next ticket
+2026-07-07 23:12:58 [LazydockerTuiReview] [--2] cycle 112 done in 30s — nothing new to review
+2026-07-07 23:13:03 [LazydockerTuiReview] [--2] cycle 113/100000 — building next ticket
+2026-07-07 23:13:22 [LazydockerTuiReview] [--2] cycle 113 done in 19s — nothing new to review
+2026-07-07 23:13:27 [LazydockerTuiReview] [--2] cycle 114/100000 — building next ticket
+2026-07-07 23:13:47 [LazydockerTuiReview] [--2] cycle 114 done in 19s — nothing new to review
+2026-07-07 23:13:52 [LazydockerTuiReview] [--2] cycle 115/100000 — building next ticket
+2026-07-07 23:14:17 [LazydockerTuiReview] [--2] cycle 115 done in 25s — nothing new to review
+2026-07-07 23:14:22 [LazydockerTuiReview] [--2] cycle 116/100000 — building next ticket
+2026-07-07 23:14:41 [LazydockerTuiReview] [--2] cycle 116 done in 19s — nothing new to review
+2026-07-07 23:14:46 [LazydockerTuiReview] [--2] cycle 117/100000 — building next ticket
+2026-07-07 23:15:06 [LazydockerTuiReview] [--2] cycle 117 done in 20s — nothing new to review
+2026-07-07 23:15:11 [LazydockerTuiReview] [--2] cycle 118/100000 — building next ticket
+2026-07-07 23:15:32 [LazydockerTuiReview] [--2] cycle 118 done in 21s — nothing new to review
+2026-07-07 23:15:37 [LazydockerTuiReview] [--2] cycle 119/100000 — building next ticket
+2026-07-07 23:15:53 [LazydockerTuiReview] [--2] cycle 119 done in 16s — nothing new to review
+2026-07-07 23:15:58 [LazydockerTuiReview] [--2] cycle 120/100000 — building next ticket
+2026-07-07 23:16:14 [LazydockerTuiReview] [--2] cycle 120 done in 16s — nothing new to review
+2026-07-07 23:16:19 [LazydockerTuiReview] [--2] cycle 121/100000 — building next ticket
+2026-07-07 23:16:37 [LazydockerTuiReview] [--2] cycle 121 done in 18s — nothing new to review
+2026-07-07 23:16:42 [LazydockerTuiReview] [--2] cycle 122/100000 — building next ticket
+2026-07-07 23:17:01 [LazydockerTuiReview] [--2] cycle 122 done in 19s — nothing new to review
+2026-07-07 23:17:06 [LazydockerTuiReview] [--2] cycle 123/100000 — building next ticket
+2026-07-07 23:18:02 [LazydockerTuiReview] [--2] cycle 123 done in 56s — nothing new to review
+2026-07-07 23:18:07 [LazydockerTuiReview] [--2] cycle 124/100000 — building next ticket
+2026-07-07 23:18:36 [LazydockerTuiReview] [--2] cycle 124 done in 29s — nothing new to review
+2026-07-07 23:18:41 [LazydockerTuiReview] [--2] cycle 125/100000 — building next ticket
+2026-07-07 23:19:03 [LazydockerTuiReview] [--2] cycle 125 done in 22s — nothing new to review
+2026-07-07 23:19:08 [LazydockerTuiReview] [--2] cycle 126/100000 — building next ticket
+2026-07-07 23:21:17 [LazydockerTuiReview] [--2] cycle 126 done in 2m9s — API Error: Server error mid-response. The response above may be incomplete.
+2026-07-07 23:21:22 [LazydockerTuiReview] [--2] cycle 127/100000 — building next ticket
+2026-07-07 23:21:24 [LazydockerTuiReview] account --2 limited — failing over to --1 (no cycle consumed)
+2026-07-07 23:21:25 [LazydockerTuiReview] [--1] cycle 127/100000 — building next ticket
+2026-07-07 23:21:26 [LazydockerTuiReview] both accounts limited — waiting 1800s for reset (no cycle consumed)

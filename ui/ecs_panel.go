@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/fatih/color"
@@ -182,6 +183,20 @@ func formatECSClusterConfig(c *aws.ECSCluster, data *aws.ECSClusterData, insight
 		"Memory utilization":    formatUtilizationPercent(insights, func(i *aws.ECSContainerInsights) float64 { return i.MemPercent }),
 		"Console":               c.ConsoleURL,
 	})
+
+	// Capacity providers display
+	if len(c.DefaultCapacityProviderStrat) > 0 {
+		out += "\nCapacity Providers:\n"
+		for _, s := range c.DefaultCapacityProviderStrat {
+			out += fmt.Sprintf("  %s", s.CapacityProvider)
+			if s.Base > 0 || s.Weight > 0 {
+				out += fmt.Sprintf(" (base: %d, weight: %d)", s.Base, s.Weight)
+			}
+			out += "\n"
+		}
+	} else if len(c.CapacityProviders) > 0 {
+		out += fmt.Sprintf("\nCapacity Providers: %s\n", strings.Join(c.CapacityProviders, ", "))
+	}
 
 	sort.Slice(data.Services, func(i, j int) bool { return data.Services[i].Name < data.Services[j].Name })
 

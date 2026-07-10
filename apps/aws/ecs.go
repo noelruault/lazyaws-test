@@ -15,16 +15,25 @@ import (
 	ecsTypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 )
 
+// ECSCapacityProviderStrategy represents one capacity provider's weight in the default strategy.
+type ECSCapacityProviderStrategy struct {
+	CapacityProvider string
+	Weight           int32
+	Base             int32
+}
+
 // ECSCluster represents a simplified ECS cluster summary.
 type ECSCluster struct {
-	Name                     string
-	Arn                      string
-	Status                   string
-	RunningTasksCount        int32
-	PendingTasksCount        int32
-	ActiveServicesCount      int32
-	RegisteredContainerCount int32
-	ConsoleURL               string
+	Name                         string
+	Arn                          string
+	Status                       string
+	RunningTasksCount            int32
+	PendingTasksCount            int32
+	ActiveServicesCount          int32
+	RegisteredContainerCount     int32
+	ConsoleURL                   string
+	CapacityProviders            []string
+	DefaultCapacityProviderStrat []ECSCapacityProviderStrategy
 }
 
 // ECSDeployment captures deployment summary for a service.
@@ -235,6 +244,17 @@ func (c *Client) ListECSClusters(ctx context.Context) ([]ECSCluster, error) {
 			if c.Region != "" && c.AccountID != "" {
 				cluster.ConsoleURL = fmt.Sprintf("https://%s.console.aws.amazon.com/ecs/v2/clusters/%s?region=%s", c.Region, cluster.Name, c.Region)
 			}
+
+			// Capacity providers
+			cluster.CapacityProviders = cl.CapacityProviders
+			for _, s := range cl.DefaultCapacityProviderStrategy {
+				cluster.DefaultCapacityProviderStrat = append(cluster.DefaultCapacityProviderStrat, ECSCapacityProviderStrategy{
+					CapacityProvider: getString(s.CapacityProvider),
+					Weight:           s.Weight,
+					Base:             s.Base,
+				})
+			}
+
 			clusters = append(clusters, cluster)
 		}
 
