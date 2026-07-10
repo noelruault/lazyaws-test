@@ -69,6 +69,9 @@ type BlockDevice struct {
 	VolumeSize          int32
 	VolumeType          string
 	DeleteOnTermination bool
+	Iops                int32
+	Throughput          int32
+	Encrypted           bool
 }
 
 // NetworkInterface represents a network interface
@@ -230,6 +233,9 @@ func (c *Client) GetInstanceDetails(ctx context.Context, instanceID string) (*In
 						device.VolumeSize = *vol.Size
 					}
 					device.VolumeType = string(vol.VolumeType)
+					device.Iops = getInt32Value(vol.Iops)
+					device.Throughput = getInt32Value(vol.Throughput)
+					device.Encrypted = vol.Encrypted != nil && *vol.Encrypted
 				}
 			}
 		}

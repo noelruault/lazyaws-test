@@ -116,8 +116,8 @@ func (gui *Gui) switchProfile(profile string) error {
 // resetDependentPanelState clears every OTHER side panel's items on a profile
 // switch (contract §2.9: "reset ALL panel state"). The profile panel itself is
 // untouched — refreshProfile() re-renders it to reflect the new current profile.
-// ponytail: EC2/S3/EKS/ECR/Secrets are nil until their tickets (s4/s5) construct
-// them, so each check is a no-op today; secret-reveal clearing lands with that panel.
+// ponytail: S3/EKS/ECR/Secrets are nil until their tickets (s5) construct them,
+// so each check is a no-op today; secret-reveal clearing lands with that panel.
 func (gui *Gui) resetDependentPanelState() {
 	gui.State.Panels.Main.ObjectKey = ""
 

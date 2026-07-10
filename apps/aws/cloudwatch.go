@@ -136,6 +136,68 @@ func getInt32Ptr(i int32) *int32 {
 	return &i
 }
 
+// InstanceAlarm is one CloudWatch alarm whose metric dimensions tie it to a
+// specific EC2 instance (e.g. a CPUUtilization or StatusCheckFailed alarm).
+type InstanceAlarm struct {
+	Name       string
+	State      string // OK, ALARM, INSUFFICIENT_DATA
+	MetricName string
+}
+
+// GetInstanceAlarms returns CloudWatch alarms whose Dimensions include this
+// instance. The DescribeAlarms API has no server-side dimension filter, so
+// this scans the account's alarms and matches locally — acceptable for v1
+// (alarm counts are typically small; same N-scan tradeoff already accepted
+// for ListEKSClusters/GetECSCodeDeployStatus).
+func (c *Client) GetInstanceAlarms(ctx context.Context, instanceID string) ([]InstanceAlarm, error) {
+	if c.CloudWatch == nil {
+		return nil, fmt.Errorf("CloudWatch client not initialized")
+	}
+	if instanceID == "" {
+		return nil, fmt.Errorf("instance id required")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+	}
+
+	var alarms []InstanceAlarm
+	input := &cloudwatch.DescribeAlarmsInput{
+		AlarmTypes: []types.AlarmType{types.AlarmTypeMetricAlarm},
+	}
+	for {
+		out, err := c.CloudWatch.DescribeAlarms(ctx, input)
+		if err != nil {
+			return nil, fmt.Errorf("failed to describe alarms: %w", err)
+		}
+		for _, a := range out.MetricAlarms {
+			if !alarmMatchesInstance(a.Dimensions, instanceID) {
+				continue
+			}
+			alarms = append(alarms, InstanceAlarm{
+				Name:       getString(a.AlarmName),
+				State:      string(a.StateValue),
+				MetricName: getString(a.MetricName),
+			})
+		}
+		if out.NextToken == nil {
+			break
+		}
+		input.NextToken = out.NextToken
+	}
+	return alarms, nil
+}
+
+func alarmMatchesInstance(dims []types.Dimension, instanceID string) bool {
+	for _, d := range dims {
+		if getString(d.Name) == "InstanceId" && getString(d.Value) == instanceID {
+			return true
+		}
+	}
+	return false
+}
+
 // ECSContainerInsights captures CPU/memory utilization for an ECS cluster
 // (or one service within it), computed from the ECS/ContainerInsights
 // CloudWatch namespace's Utilized/Reserved metric pairs — distinct from the

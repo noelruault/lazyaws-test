@@ -51,24 +51,28 @@ var statusStyleTable = map[statusKind]struct {
 
 // stateAliases maps raw (lower-cased) state strings AWS services return to a normalized kind. Keep synonyms here as panels surface new states — never scatter state→colour decisions across panel files.
 var stateAliases = map[string]statusKind{
-	"running":      statusRunning,
-	"active":       statusRunning,
-	"available":    statusRunning,
-	"healthy":      statusRunning,
-	"stopped":      statusStopped,
-	"inactive":     statusStopped,
-	"terminated":   statusStopped,
-	"pending":      statusPending,
-	"provisioning": statusPending,
-	"creating":     statusPending,
-	"activating":   statusPending,
-	"stopping":     statusStopping,
-	"draining":     statusStopping,
-	"deleting":     statusStopping,
-	"deactivating": statusStopping,
-	"failed":       statusFailed,
-	"unhealthy":    statusFailed,
-	"error":        statusFailed,
+	"running":           statusRunning,
+	"active":            statusRunning,
+	"available":         statusRunning,
+	"healthy":           statusRunning,
+	"ok":                statusRunning, // CloudWatch alarm state
+	"stopped":           statusStopped,
+	"inactive":          statusStopped,
+	"terminated":        statusStopped,
+	"pending":           statusPending,
+	"provisioning":      statusPending,
+	"creating":          statusPending,
+	"activating":        statusPending,
+	"insufficient_data": statusPending, // CloudWatch alarm state
+	"stopping":          statusStopping,
+	"shutting-down":     statusStopping,
+	"draining":          statusStopping,
+	"deleting":          statusStopping,
+	"deactivating":      statusStopping,
+	"failed":            statusFailed,
+	"unhealthy":         statusFailed,
+	"error":             statusFailed,
+	"alarm":             statusFailed, // CloudWatch alarm state
 }
 
 // StatusCell renders a coloured status indicator for a raw AWS state string in the requested style. icon/short use the shared glyph table; long shows the raw state verbatim (upstream convention). Unknown states fall back to "?".

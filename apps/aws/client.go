@@ -8,6 +8,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/applicationautoscaling"
+	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/codedeploy"
@@ -41,6 +42,7 @@ type Client struct {
 	ELBv2                  *elasticloadbalancingv2.Client
 	CodeDeploy             *codedeploy.Client
 	ApplicationAutoScaling *applicationautoscaling.Client
+	AutoScaling            *autoscaling.Client
 	STS                    *sts.Client
 	Region                 string
 	AccountID              string
@@ -61,6 +63,7 @@ func newClientFromConfig(cfg aws.Config) *Client {
 		ELBv2:                  elasticloadbalancingv2.NewFromConfig(cfg),
 		CodeDeploy:             codedeploy.NewFromConfig(cfg),
 		ApplicationAutoScaling: applicationautoscaling.NewFromConfig(cfg),
+		AutoScaling:            autoscaling.NewFromConfig(cfg),
 		STS:                    sts.NewFromConfig(cfg),
 		Region:                 cfg.Region,
 	}

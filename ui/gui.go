@@ -229,14 +229,18 @@ func (gui *Gui) Run() error {
 	}
 
 	// Initial population of the panels that exist today (profile — a local
-	// ~/.aws/config read, no AWS call — and ECS clusters). s6-refresh-strategy
-	// adds the full gen-checked multi-panel refresh() plus R/r manual-refresh
-	// keys; this is the narrower startup-only piece Run() owns until then.
+	// ~/.aws/config read, no AWS call — plus ECS clusters and EC2 instances).
+	// s6-refresh-strategy adds the full gen-checked multi-panel refresh() plus
+	// R/r manual-refresh keys; this is the narrower startup-only piece Run() owns
+	// until then.
 	go func() {
 		_ = gui.refreshProfile()
 	}()
 	go func() {
 		_ = gui.loadECSList()
+	}()
+	go func() {
+		_ = gui.loadEC2List()
 	}()
 
 	err = g.MainLoop()
@@ -247,11 +251,12 @@ func (gui *Gui) Run() error {
 }
 
 // setPanels wires up gui.Panels from the panel constructors that exist today.
-// Grows as later panels (EC2/S3/EKS/ECR/Secrets at s4-s5) land.
+// Grows as later panels (S3/EKS/ECR/Secrets at s5) land.
 func (gui *Gui) setPanels() {
 	gui.Panels = Panels{
 		Profile: gui.getProfilePanel(),
 		ECS:     gui.getECSPanel(),
+		EC2:     gui.getEC2Panel(),
 		Menu:    gui.getMenuPanel(),
 	}
 }
