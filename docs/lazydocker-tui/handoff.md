@@ -7,3 +7,9 @@ meant: rotation configuration edit per contract §2.15 MEDIUM parity — schedul
 did: apps/aws/secrets.go Client.ConfigureSecretRotation (wraps RotateSecret API); ui/secrets_actions.go handleSecretsEditRotation wired to menu; parseSecretsRotationDays validator for 1-1000 day range. Hooked into existing secrets_actions.go pattern (WithWaitingStatus, confirmation-gated, gen-checked). Tests: backend nil-client guard + UI parseSecretsRotationDays bounds.
 deviations: none
 verified: make lint test (go vet + gofmt + go test ./...) exit 0
+
+### s6-attribution (d761a4d)
+meant: attribution per contract §2.2 — README Credits section crediting lazydocker by Jesse Duffield + ACKNOWLEDGMENTS.md carrying lazydocker's full MIT license text with copyright line.
+did: README.md +Credits section linking to lazydocker repo and noting MIT license; new ACKNOWLEDGMENTS.md file with full MIT license text from upstream (copyright © 2018 Jesse Duffield).
+deviations: none
+verified: make lint test (go vet + gofmt + go test ./...) exit 0
