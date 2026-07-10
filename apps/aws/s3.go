@@ -78,6 +78,12 @@ type ObjectLockConfiguration struct {
 	DefaultRetentionDays int32  // days until expiration
 }
 
+// BucketLogging represents the server access logging configuration for a bucket
+type BucketLogging struct {
+	TargetBucket string // Target bucket for logs
+	TargetPrefix string // Prefix for log objects (optional)
+}
+
 // ProgressCallback is a function that receives progress updates
 type ProgressCallback func(bytesTransferred int64, totalBytes int64)
 
@@ -691,6 +697,28 @@ func (c *Client) GetBucketObjectLockConfiguration(ctx context.Context, bucketNam
 	}
 
 	return config, nil
+}
+
+// GetBucketLogging retrieves the server access logging configuration for a bucket.
+// Returns nil (not an error) when logging is not configured.
+func (c *Client) GetBucketLogging(ctx context.Context, bucketName string) (*BucketLogging, error) {
+	input := &s3.GetBucketLoggingInput{
+		Bucket: &bucketName,
+	}
+
+	result, err := c.S3.GetBucketLogging(ctx, input)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get bucket logging: %w", err)
+	}
+
+	if result.LoggingEnabled == nil {
+		return nil, nil
+	}
+
+	return &BucketLogging{
+		TargetBucket: getString(result.LoggingEnabled.TargetBucket),
+		TargetPrefix: getString(result.LoggingEnabled.TargetPrefix),
+	}, nil
 }
 
 // GeneratePresignedURL generates a presigned URL for an S3 object

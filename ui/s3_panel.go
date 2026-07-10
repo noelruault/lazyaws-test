@@ -80,10 +80,11 @@ func (gui *Gui) loadS3List() error {
 	})
 }
 
-// renderS3Config fetches versioning, region, Block Public Access, and event
-// notifications immediately, then renders again once GetBucketSize (a full
-// object listing, slow on large buckets) completes — a "computing…" placeholder
-// covers the gap. Every stage is gen-checked so a profile switch drops stale results.
+// renderS3Config fetches versioning, region, Block Public Access, event
+// notifications, encryption, Object Lock, multipart uploads, and server access logging
+// immediately, then renders again once GetBucketSize (a full object listing, slow on
+// large buckets) completes — a "computing…" placeholder covers the gap. Every stage is
+// gen-checked so a profile switch drops stale results.
 func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 	name := bucket.Name
 	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
@@ -100,7 +101,7 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 			return
 		}
 
-		// Region, Block Public Access, Notifications, Encryption, Object Lock, and Multipart Uploads are best-effort:
+		// Region, Block Public Access, Notifications, Encryption, Object Lock, Multipart Uploads, and Logging are best-effort:
 		// errors shouldn't blank out the versioning info we already have.
 		region, regionErr := gui.Client.GetBucketRegion(fetchCtx, name)
 		if regionErr != nil {
@@ -111,10 +112,11 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 		encryption, _ := gui.Client.GetBucketEncryption(fetchCtx, name)
 		objectLock, _ := gui.Client.GetBucketObjectLockConfiguration(fetchCtx, name)
 		uploads, _ := gui.Client.ListMultipartUploads(fetchCtx, name)
+		logging, _ := gui.Client.GetBucketLogging(fetchCtx, name)
 		if gen != gui.Gen {
 			return
 		}
-		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, objectLock, uploads, "computing…"))
+		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, objectLock, uploads, logging, "computing…"))
 
 		sizeCtx, sizeCancel := context.WithTimeout(ctx, 60*time.Second)
 		defer sizeCancel()
@@ -126,11 +128,11 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 		if sizeErr == nil {
 			sizeStr = fmt.Sprintf("%s (%d objects)", formatByteCount(float64(size)), count)
 		}
-		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, objectLock, uploads, sizeStr))
+		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, objectLock, uploads, logging, sizeStr))
 	}})
 }
 
-func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock, notifications *aws.NotificationConfig, encryption *aws.BucketEncryption, objectLock *aws.ObjectLockConfiguration, uploads []aws.S3MultipartUpload, size string) string {
+func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock, notifications *aws.NotificationConfig, encryption *aws.BucketEncryption, objectLock *aws.ObjectLockConfiguration, uploads []aws.S3MultipartUpload, logging *aws.BucketLogging, size string) string {
 	out := utils.FormatMap(0, map[string]string{
 		"Name":       name,
 		"Region":     region,
@@ -215,6 +217,16 @@ func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock,
 			out += fmt.Sprintf("  %s (ID: %s)\n", u.Key, u.UploadID)
 			out += fmt.Sprintf("    Initiated: %s\n", u.Initiated)
 			out += fmt.Sprintf("    Storage Class: %s\n", u.StorageClass)
+		}
+	}
+
+	out += "\nServer Access Logging:\n"
+	if logging == nil || logging.TargetBucket == "" {
+		out += "disabled\n"
+	} else {
+		out += fmt.Sprintf("  Target Bucket: %s\n", logging.TargetBucket)
+		if logging.TargetPrefix != "" {
+			out += fmt.Sprintf("  Target Prefix: %s\n", logging.TargetPrefix)
 		}
 	}
 
