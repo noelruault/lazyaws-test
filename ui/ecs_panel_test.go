@@ -117,6 +117,43 @@ func TestFormatECSServiceConfigNoLoadBalancers(t *testing.T) {
 	}
 }
 
+func TestFormatECSServiceScalingNone(t *testing.T) {
+	out := formatECSServiceScaling(nil)
+
+	if !strings.Contains(out, "no Application Auto Scaling") {
+		t.Errorf("formatECSServiceScaling(nil) should say no auto scaling, got:\n%s", out)
+	}
+}
+
+func TestFormatECSServiceScalingNoPolicies(t *testing.T) {
+	out := formatECSServiceScaling(&aws.ECSServiceAutoScaling{MinCapacity: 2, MaxCapacity: 10})
+
+	for _, want := range []string{"2", "10", "none"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("formatECSServiceScaling() missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestFormatECSServiceScalingWithPolicies(t *testing.T) {
+	scaling := &aws.ECSServiceAutoScaling{
+		MinCapacity: 1,
+		MaxCapacity: 5,
+		Policies: []aws.ECSScalingPolicy{
+			{Name: "cpu-target", Type: "TargetTrackingScaling", TargetMetric: "ECSServiceAverageCPUUtilization", TargetValue: 60, ScaleInCooldownSecs: 60, ScaleOutCooldownSecs: 30},
+			{Name: "step-out", Type: "StepScaling", StepAdjustments: 2, ScaleOutCooldownSecs: 120},
+		},
+	}
+
+	out := formatECSServiceScaling(scaling)
+
+	for _, want := range []string{"cpu-target", "60.0", "ECSServiceAverageCPUUtilization", "step-out", "2 step adjustment"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("formatECSServiceScaling() missing %q in:\n%s", want, out)
+		}
+	}
+}
+
 func TestFormatECSServiceDeploymentsCircuitBreaker(t *testing.T) {
 	s := &aws.ECSService{Name: "web", CircuitBreakerEnabled: true, CircuitBreakerRollback: true}
 

@@ -98,6 +98,7 @@ func (gui *Gui) getECSPanel() *panels.SideListPanel[*ecsRow] {
 						{Key: "config", Title: "Config", Render: gui.renderECSServiceConfig},
 						{Key: "deployments", Title: "Deployments", Render: gui.renderECSServiceDeployments},
 						{Key: "events", Title: "Events", Render: gui.renderECSServiceEvents},
+						{Key: "scaling", Title: "Scaling", Render: gui.renderECSServiceScaling},
 						{Key: "taskdef", Title: "Task Def", Render: func(row *ecsRow) tasks.TaskFunc {
 							return gui.renderECSTaskDefDiff(row.Service.TaskDefinition)
 						}},
@@ -468,6 +469,58 @@ func (gui *Gui) renderECSServiceEvents(row *ecsRow) tasks.TaskFunc {
 		}
 		return out
 	})
+}
+
+// renderECSServiceScaling fetches the service's Application Auto Scaling
+// registration (min/max desired count + policies), read-only, gen-checked.
+func (gui *Gui) renderECSServiceScaling(row *ecsRow) tasks.TaskFunc {
+	s := row.Service
+	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
+		gen := gui.Gen
+		fetchCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		scaling, err := gui.Client.GetECSServiceAutoScaling(fetchCtx, s.Cluster, s.Name)
+		if gen != gui.Gen {
+			return
+		}
+		if err != nil {
+			gui.RenderStringMain("error loading auto scaling: " + err.Error())
+			return
+		}
+		gui.RenderStringMain(formatECSServiceScaling(scaling))
+	}})
+}
+
+func formatECSServiceScaling(scaling *aws.ECSServiceAutoScaling) string {
+	if scaling == nil {
+		return "no Application Auto Scaling registered for this service\n"
+	}
+	out := utils.FormatMap(0, map[string]string{
+		"Min capacity": strconv.Itoa(int(scaling.MinCapacity)),
+		"Max capacity": strconv.Itoa(int(scaling.MaxCapacity)),
+	})
+	out += "\nPolicies:\n"
+	if len(scaling.Policies) == 0 {
+		return out + "none\n"
+	}
+	for _, p := range scaling.Policies {
+		out += fmt.Sprintf("  %s (%s)\n", p.Name, p.Type)
+		switch p.Type {
+		case "TargetTrackingScaling":
+			out += fmt.Sprintf("    target %.1f%s, scale-in cooldown %ds, scale-out cooldown %ds\n",
+				p.TargetValue, formatScalingMetricSuffix(p.TargetMetric), p.ScaleInCooldownSecs, p.ScaleOutCooldownSecs)
+		case "StepScaling":
+			out += fmt.Sprintf("    %d step adjustment(s), cooldown %ds\n", p.StepAdjustments, p.ScaleOutCooldownSecs)
+		}
+	}
+	return out
+}
+
+func formatScalingMetricSuffix(metric string) string {
+	if metric == "" {
+		return ""
+	}
+	return " (" + metric + ")"
 }
 
 // renderECSTaskConfig is a pure format of the ECSTaskConfig + containers +

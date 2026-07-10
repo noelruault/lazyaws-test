@@ -7,6 +7,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/applicationautoscaling"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/codedeploy"
@@ -28,38 +29,40 @@ type Config struct {
 
 // Client wraps AWS service clients
 type Client struct {
-	EC2            *ec2.Client
-	S3             *s3.Client
-	EKS            *eks.Client
-	ECS            *ecs.Client
-	ECR            *ecr.Client
-	Secrets        *secretsmanager.Client
-	SSM            *ssm.Client
-	CloudWatch     *cloudwatch.Client
-	CloudWatchLogs *cloudwatchlogs.Client
-	ELBv2          *elasticloadbalancingv2.Client
-	CodeDeploy     *codedeploy.Client
-	STS            *sts.Client
-	Region         string
-	AccountID      string
+	EC2                    *ec2.Client
+	S3                     *s3.Client
+	EKS                    *eks.Client
+	ECS                    *ecs.Client
+	ECR                    *ecr.Client
+	Secrets                *secretsmanager.Client
+	SSM                    *ssm.Client
+	CloudWatch             *cloudwatch.Client
+	CloudWatchLogs         *cloudwatchlogs.Client
+	ELBv2                  *elasticloadbalancingv2.Client
+	CodeDeploy             *codedeploy.Client
+	ApplicationAutoScaling *applicationautoscaling.Client
+	STS                    *sts.Client
+	Region                 string
+	AccountID              string
 }
 
 // newClientFromConfig builds a Client with all service clients from a resolved config.
 func newClientFromConfig(cfg aws.Config) *Client {
 	return &Client{
-		EC2:            ec2.NewFromConfig(cfg),
-		S3:             s3.NewFromConfig(cfg),
-		EKS:            eks.NewFromConfig(cfg),
-		ECS:            ecs.NewFromConfig(cfg),
-		ECR:            ecr.NewFromConfig(cfg),
-		Secrets:        secretsmanager.NewFromConfig(cfg),
-		SSM:            ssm.NewFromConfig(cfg),
-		CloudWatch:     cloudwatch.NewFromConfig(cfg),
-		CloudWatchLogs: cloudwatchlogs.NewFromConfig(cfg),
-		ELBv2:          elasticloadbalancingv2.NewFromConfig(cfg),
-		CodeDeploy:     codedeploy.NewFromConfig(cfg),
-		STS:            sts.NewFromConfig(cfg),
-		Region:         cfg.Region,
+		EC2:                    ec2.NewFromConfig(cfg),
+		S3:                     s3.NewFromConfig(cfg),
+		EKS:                    eks.NewFromConfig(cfg),
+		ECS:                    ecs.NewFromConfig(cfg),
+		ECR:                    ecr.NewFromConfig(cfg),
+		Secrets:                secretsmanager.NewFromConfig(cfg),
+		SSM:                    ssm.NewFromConfig(cfg),
+		CloudWatch:             cloudwatch.NewFromConfig(cfg),
+		CloudWatchLogs:         cloudwatchlogs.NewFromConfig(cfg),
+		ELBv2:                  elasticloadbalancingv2.NewFromConfig(cfg),
+		CodeDeploy:             codedeploy.NewFromConfig(cfg),
+		ApplicationAutoScaling: applicationautoscaling.NewFromConfig(cfg),
+		STS:                    sts.NewFromConfig(cfg),
+		Region:                 cfg.Region,
 	}
 }
 
