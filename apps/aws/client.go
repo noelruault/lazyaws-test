@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/codedeploy"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/ec2instanceconnect"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	"github.com/aws/aws-sdk-go-v2/service/eks"
@@ -31,6 +32,7 @@ type Config struct {
 // Client wraps AWS service clients
 type Client struct {
 	EC2                    *ec2.Client
+	EC2InstanceConnect     *ec2instanceconnect.Client
 	S3                     *s3.Client
 	EKS                    *eks.Client
 	ECS                    *ecs.Client
@@ -52,6 +54,7 @@ type Client struct {
 func newClientFromConfig(cfg aws.Config) *Client {
 	return &Client{
 		EC2:                    ec2.NewFromConfig(cfg),
+		EC2InstanceConnect:     ec2instanceconnect.NewFromConfig(cfg),
 		S3:                     s3.NewFromConfig(cfg),
 		EKS:                    eks.NewFromConfig(cfg),
 		ECS:                    ecs.NewFromConfig(cfg),

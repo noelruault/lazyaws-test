@@ -40,6 +40,7 @@ func (gui *Gui) handleEC2ActionsMenu(g *gocui.Gui, v *gocui.View) error {
 		{Label: "Create snapshot", OnPress: func() error { return gui.handleEC2CreateSnapshot(inst) }},
 		{Label: "Manage Elastic IPs", OnPress: func() error { return gui.handleEC2ManageEIPs(inst) }},
 		{Label: "View/edit user data", OnPress: func() error { return gui.handleEC2ViewEditUserData(inst) }},
+		{Label: "Connect via EC2 Instance Connect", OnPress: func() error { return gui.handleEC2InstanceConnect(inst) }},
 		{Label: "Toggle termination protection", OnPress: func() error { return gui.handleEC2ToggleTerminationProtection(inst) }},
 	}
 

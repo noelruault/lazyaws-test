@@ -30,6 +30,8 @@ github.com/aws/aws-sdk-go-v2/service/codedeploy v1.37.0 h1:aM4scdjy3EwjCl266kBMA
 github.com/aws/aws-sdk-go-v2/service/codedeploy v1.37.0/go.mod h1:Xtjzn0NHOCb8Uf+KCv9fWSVHfJdli4yRox6S/QFXh2U=
 github.com/aws/aws-sdk-go-v2/service/ec2 v1.275.1 h1:nEpHPUp2UKzxiLBoaLLTnIrWBmb1OL0vf8KHDHjNqcQ=
 github.com/aws/aws-sdk-go-v2/service/ec2 v1.275.1/go.mod h1:6xabBAflTTz4OO5f/P4QJrjzZ0WTYjRka+ZWXFqWw8U=
+github.com/aws/aws-sdk-go-v2/service/ec2instanceconnect v1.34.0 h1:XXDQPhGhcUpyhlj6+36zQv1DcHCOxDWiZriFLGcBbl0=
+github.com/aws/aws-sdk-go-v2/service/ec2instanceconnect v1.34.0/go.mod h1:QZtKpmYNqd2gcEouzy0iD3HRGLy4JuvWvcroBEk7Ayo=
 github.com/aws/aws-sdk-go-v2/service/ecr v1.54.2 h1:2Mdcg3Rphkj48toLpLrckQ9T0ce08GrMfaL0l2anzLY=
 github.com/aws/aws-sdk-go-v2/service/ecr v1.54.2/go.mod h1:gwUKatMqrynzKA8L0MDAlvAvGB7LIzmTm6uFRqD+4CU=
 github.com/aws/aws-sdk-go-v2/service/ecs v1.69.2 h1:eShyCKEoCEfci8XylACddzPn7tOmPHwdt7Of8124sxw=
