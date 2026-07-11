@@ -41,8 +41,7 @@ type viewNameMapping struct {
 	autoPosition bool
 }
 
-// autoPositionedViewNames lists the views that layout() (s2-gui-layout-arrangement)
-// sizes/positions every frame, in the order they should be laid out.
+// autoPositionedViewNames lists the views that layout() (s2-gui-layout-arrangement) sizes/positions every frame, in the order they should be laid out.
 func (gui *Gui) autoPositionedViewNames() []string {
 	names := make([]string, 0, len(gui.orderedViewNameMappings()))
 	for _, mapping := range gui.orderedViewNameMappings() {
@@ -82,14 +81,19 @@ func (gui *Gui) orderedViewNameMappings() []viewNameMapping {
 	}
 }
 
-// selectedLineBgColor is the highlight color for the selected list line.
-// ponytail: hardcoded default (lazydocker's default theme "blue") until s6-user-config adds Gui.Theme.SelectedLineBgColor.
-var selectedLineBgColor = gocui.ColorBlue
-
 // createAllViews creates every view up front (gocui needs them to exist before they can be positioned or written to) and sets their static properties.
 func (gui *Gui) createAllViews() error {
-	// ponytail: rounded border hardcoded until s6-user-config adds Gui.Border ("single"|"double"|"hidden").
-	frameRunes := []rune{'─', '│', '╭', '╮', '╰', '╯'}
+	frameRunes := []rune{'─', '│', '╭', '╮', '╰', '╯'} // rounded (default)
+	switch gui.Config.User.Gui.Border {
+	case "single":
+		frameRunes = []rune{'─', '│', '┌', '┐', '└', '┘'}
+	case "double":
+		frameRunes = []rune{'═', '║', '╔', '╗', '╚', '╝'}
+	case "hidden":
+		frameRunes = []rune{' ', ' ', ' ', ' ', ' ', ' '}
+	}
+
+	selectedLineBgColor := GetGocuiStyle(gui.Config.User.Gui.Theme.SelectedLineBgColor)
 
 	var err error
 	for _, mapping := range gui.orderedViewNameMappings() {
@@ -103,7 +107,7 @@ func (gui *Gui) createAllViews() error {
 		(*mapping.viewPtr).FgColor = gocui.ColorDefault
 	}
 
-	gui.Views.Main.Wrap = true
+	gui.Views.Main.Wrap = gui.Config.User.Gui.WrapMainPanel
 	// interactive containers add carriage returns; strip them so logs render cleanly
 	gui.Views.Main.IgnoreCarriageReturns = true
 

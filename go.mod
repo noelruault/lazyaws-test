@@ -29,6 +29,7 @@ require (
 	github.com/mattn/go-runewidth v0.0.16
 	github.com/samber/lo v1.31.0
 	github.com/spkg/bom v0.0.0-20160624110644-59b7046e48ad
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (

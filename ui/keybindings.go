@@ -57,8 +57,12 @@ func (b *Binding) GetKey() string {
 	return fmt.Sprintf("%c", key)
 }
 
-// ponytail: hardcoded until s6-user-config adds UserConfig.ConfirmOnQuit (default false anyway).
 func (gui *Gui) quit(g *gocui.Gui, v *gocui.View) error {
+	if gui.Config.User.ConfirmOnQuit {
+		return gui.createConfirmationPanel("", "Are you sure you want to quit?", func(g *gocui.Gui, v *gocui.View) error {
+			return gocui.ErrQuit
+		}, nil)
+	}
 	return gocui.ErrQuit
 }
 
@@ -119,6 +123,7 @@ func (gui *Gui) GetInitialKeybindings() []*Binding {
 		{ViewName: "", Key: 'r', Handler: wrappedHandler(gui.refreshFocusedPanel), Description: "refresh panel"},
 		{ViewName: "", Key: '+', Handler: wrappedHandler(gui.nextScreenMode), Description: "next screen mode"},
 		{ViewName: "", Key: '_', Handler: wrappedHandler(gui.prevScreenMode), Description: "previous screen mode"},
+		{ViewName: "", Key: 'o', Handler: gui.handleOpenConfig, Description: "edit config"},
 
 		{ViewName: "main", Key: gocui.KeyEsc, Handler: gui.handleMainEscape, Description: "return"},
 		{ViewName: "main", Key: gocui.KeyArrowLeft, Handler: gui.scrollLeftMain},

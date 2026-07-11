@@ -2,6 +2,9 @@ package config
 
 import (
 	"flag"
+	"os"
+	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -14,6 +17,7 @@ func TestParse(t *testing.T) {
 	}{
 		{name: "defaults", want: Config{}},
 		{name: "version flag", args: []string{"-version"}, want: Config{ShowVersion: true}},
+		{name: "debug flag", args: []string{"-debug"}, want: Config{Debug: true}},
 		{name: "region round-trips", args: []string{"-region", "eu-west-1"}, want: Config{Region: "eu-west-1"}},
 		{name: "region defaults to AWS_REGION", env: "us-east-1", want: Config{Region: "us-east-1"}},
 		{name: "region flag overrides AWS_REGION", env: "us-east-1", args: []string{"-region", "eu-west-1", "-version"}, want: Config{Region: "eu-west-1", ShowVersion: true}},
@@ -23,9 +27,51 @@ func TestParse(t *testing.T) {
 			t.Setenv("AWS_REGION", tt.env)
 			fs := flag.NewFlagSet("lazyaws", flag.ContinueOnError)
 			got := parse(fs, tt.args)
-			if got != tt.want {
+			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("parse(%v) = %+v, want %+v", tt.args, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLoadUserConfigMissingFileReturnsDefaults(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	got, err := LoadUserConfig()
+	if err != nil {
+		t.Fatalf("LoadUserConfig() error = %v", err)
+	}
+	if !reflect.DeepEqual(got, DefaultUserConfig()) {
+		t.Errorf("LoadUserConfig() = %+v, want defaults %+v", got, DefaultUserConfig())
+	}
+}
+
+func TestLoadUserConfigPartialFileMergesOverDefaults(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	writeFile(t, filepath.Join(dir, "lazyaws", "config.yml"), "gui:\n  scrollHeight: 5\nconfirmOnQuit: true\n")
+
+	got, err := LoadUserConfig()
+	if err != nil {
+		t.Fatalf("LoadUserConfig() error = %v", err)
+	}
+	if got.Gui.ScrollHeight != 5 {
+		t.Errorf("Gui.ScrollHeight = %d, want 5 (overridden)", got.Gui.ScrollHeight)
+	}
+	if !got.ConfirmOnQuit {
+		t.Error("ConfirmOnQuit = false, want true (overridden)")
+	}
+	if got.Gui.SidePanelWidth != DefaultUserConfig().Gui.SidePanelWidth {
+		t.Errorf("Gui.SidePanelWidth = %v, want default %v (untouched key)", got.Gui.SidePanelWidth, DefaultUserConfig().Gui.SidePanelWidth)
+	}
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

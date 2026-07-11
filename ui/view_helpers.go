@@ -75,8 +75,7 @@ func (gui *Gui) previousView(g *gocui.Gui, v *gocui.View) error {
 
 func (gui *Gui) resetMainView() {
 	gui.State.Panels.Main.ObjectKey = ""
-	// ponytail: Wrap hardcoded true until s6-user-config adds Gui.WrapMainPanel.
-	gui.Views.Main.Wrap = true
+	gui.Views.Main.Wrap = gui.Config.User.Gui.WrapMainPanel
 }
 
 // focusPoint scrolls the view so the selected line is visible, clamping the cursor to the last line.
@@ -214,8 +213,7 @@ func (gui *Gui) resizeCurrentPopupPanel(g *gocui.Gui) error {
 }
 
 func (gui *Gui) resizePopupPanel(v *gocui.View) error {
-	// If the confirmation panel is already displayed, just resize the width,
-	// otherwise continue
+	// If the confirmation panel is already displayed, just resize the width, otherwise continue
 	content := v.Buffer()
 	x0, y0, x1, y1 := gui.getConfirmationPanelDimensions(v.Wrap, content)
 	vx0, vy0, vx1, vy1 := v.Dimensions()

@@ -5,18 +5,11 @@ import (
 	"github.com/jesseduffield/gocui"
 )
 
-// ponytail: hardcoded until s6-user-config adds UserConfig.Gui.{ScrollHeight,ScrollPastBottom}.
-// Defaults match lazydocker's own (scrollHeight 2, scrollPastBottom false).
-const (
-	scrollHeight     = 2
-	scrollPastBottom = false
-)
-
 func (gui *Gui) scrollUpMain() error {
 	mainView := gui.Views.Main
 	mainView.Autoscroll = false
 	ox, oy := mainView.Origin()
-	newOy := max(0, oy-scrollHeight)
+	newOy := max(0, oy-gui.Config.User.Gui.ScrollHeight)
 	return mainView.SetOrigin(ox, newOy)
 }
 
@@ -26,7 +19,7 @@ func (gui *Gui) scrollDownMain() error {
 	ox, oy := mainView.Origin()
 
 	reservedLines := 0
-	if !scrollPastBottom {
+	if !gui.Config.User.Gui.ScrollPastBottom {
 		_, sizeY := mainView.Size()
 		reservedLines = sizeY
 	}
@@ -36,13 +29,13 @@ func (gui *Gui) scrollDownMain() error {
 		return nil
 	}
 
-	return mainView.SetOrigin(ox, oy+scrollHeight)
+	return mainView.SetOrigin(ox, oy+gui.Config.User.Gui.ScrollHeight)
 }
 
 func (gui *Gui) scrollLeftMain(g *gocui.Gui, v *gocui.View) error {
 	mainView := gui.Views.Main
 	ox, oy := mainView.Origin()
-	newOx := max(0, ox-scrollHeight)
+	newOx := max(0, ox-gui.Config.User.Gui.ScrollHeight)
 	return mainView.SetOrigin(newOx, oy)
 }
 
@@ -63,7 +56,7 @@ func (gui *Gui) scrollRightMain(g *gocui.Gui, v *gocui.View) error {
 		return nil
 	}
 
-	return mainView.SetOrigin(ox+scrollHeight, oy)
+	return mainView.SetOrigin(ox+gui.Config.User.Gui.ScrollHeight, oy)
 }
 
 func (gui *Gui) autoScrollMain(g *gocui.Gui, v *gocui.View) error {

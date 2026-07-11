@@ -1,6 +1,4 @@
-// ecs_panel.go — the ECS side panel. Unlike lazydocker's flat panels (containers,
-// images, ...), ECS is a 3-level drill (contract §2.10): clusters -> services ->
-// tasks, sharing one SideListPanel[*ecsRow] whose rows change shape with the level.
+// ecs_panel.go — the ECS side panel. Unlike lazydocker's flat panels (containers, images, ...), ECS is a 3-level drill (contract §2.10): clusters -> services -> tasks, sharing one SideListPanel[*ecsRow] whose rows change shape with the level.
 package ui
 
 import (
@@ -15,6 +13,7 @@ import (
 	"github.com/jesseduffield/gocui"
 
 	"github.com/noelruault/lazyaws/apps/aws"
+	"github.com/noelruault/lazyaws/config"
 	"github.com/noelruault/lazyaws/ui/panels"
 	"github.com/noelruault/lazyaws/ui/presentation"
 	"github.com/noelruault/lazyaws/ui/tasks"
@@ -29,8 +28,7 @@ const (
 	ecsLevelTasks
 )
 
-// ecsDrillState is the ECS panel's drill position, kept on Gui (the panel type
-// itself is the generic SideListPanel[T] shared with every other side panel).
+// ecsDrillState is the ECS panel's drill position, kept on Gui (the panel type itself is the generic SideListPanel[T] shared with every other side panel).
 type ecsDrillState struct {
 	level   ecsDrillLevel
 	cluster string // selected cluster name, set once level > clusters
@@ -90,8 +88,7 @@ func (gui *Gui) getECSPanel() *panels.SideListPanel[*ecsRow] {
 	return &panels.SideListPanel[*ecsRow]{
 		ContextState: &panels.ContextState[*ecsRow]{
 			GetMainTabs: func() []panels.MainTab[*ecsRow] {
-				// Every row at the current drill level shares one Kind, so the
-				// drill level (not the individual item, unavailable here) picks the tab set.
+				// Every row at the current drill level shares one Kind, so the drill level (not the individual item, unavailable here) picks the tab set.
 				switch gui.ecsDrill.level {
 				case ecsLevelServices:
 					return []panels.MainTab[*ecsRow]{
@@ -146,8 +143,7 @@ func (gui *Gui) getECSPanel() *panels.SideListPanel[*ecsRow] {
 }
 
 // renderECSClusterConfig fetches services + console URL via LoadECSClusterData
-// (a real AWS call, unlike the list-load's already-fetched cluster summary) and
-// checks gui.Gen after the fetch so a superseded profile switch drops the result
+// (a real AWS call, unlike the list-load's already-fetched cluster summary) and checks gui.Gen after the fetch so a superseded profile switch drops the result
 // (spec.md: gen must be checked in every async completion, not just panel loads).
 func (gui *Gui) renderECSClusterConfig(row *ecsRow) tasks.TaskFunc {
 	c := row.Cluster
@@ -163,8 +159,7 @@ func (gui *Gui) renderECSClusterConfig(row *ecsRow) tasks.TaskFunc {
 			gui.RenderStringMain("error loading cluster data: " + err.Error())
 			return
 		}
-		// Best-effort: Container Insights may be disabled on the cluster, which
-		// isn't an error, just zero utilization.
+		// Best-effort: Container Insights may be disabled on the cluster, which isn't an error, just zero utilization.
 		insights, _ := gui.Client.GetECSContainerInsights(fetchCtx, c.Name, "")
 		if gen != gui.Gen {
 			return
@@ -217,9 +212,7 @@ func formatECSClusterConfig(c *aws.ECSCluster, data *aws.ECSClusterData, insight
 	return out + table + "\n"
 }
 
-// formatUtilizationPercent renders a Container Insights percentage, or "n/a"
-// when Insights fetch failed (nil) or reports 0 (disabled on the cluster, so
-// there's no reservation to compute a percentage against).
+// formatUtilizationPercent renders a Container Insights percentage, or "n/a" when Insights fetch failed (nil) or reports 0 (disabled on the cluster, so there's no reservation to compute a percentage against).
 func formatUtilizationPercent(insights *aws.ECSContainerInsights, get func(*aws.ECSContainerInsights) float64) string {
 	if insights == nil {
 		return "n/a"
@@ -231,8 +224,7 @@ func formatUtilizationPercent(insights *aws.ECSContainerInsights, get func(*aws.
 }
 
 // renderECSClusterTags fetches the same ECSClusterData as the Config tab
-// (ponytail: a second LoadECSClusterData round-trip when switching tabs — the
-// cluster Config+Tags split is a display concern, not worth caching for a v1 panel).
+// (ponytail: a second LoadECSClusterData round-trip when switching tabs — the cluster Config+Tags split is a display concern, not worth caching for a v1 panel).
 func (gui *Gui) renderECSClusterTags(row *ecsRow) tasks.TaskFunc {
 	c := row.Cluster
 	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
@@ -251,9 +243,7 @@ func (gui *Gui) renderECSClusterTags(row *ecsRow) tasks.TaskFunc {
 	}})
 }
 
-// renderECSClusterInstances lists registered EC2 hosts for EC2-launch-type
-// clusters (contract §2.10 MEDIUM parity). Fargate-only clusters legitimately
-// return an empty list, not an error — handled by formatECSContainerInstances.
+// renderECSClusterInstances lists registered EC2 hosts for EC2-launch-type clusters (contract §2.10 MEDIUM parity). Fargate-only clusters legitimately return an empty list, not an error — handled by formatECSContainerInstances.
 func (gui *Gui) renderECSClusterInstances(row *ecsRow) tasks.TaskFunc {
 	c := row.Cluster
 	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
@@ -299,11 +289,8 @@ func formatECSContainerInstances(instances []aws.ECSContainerInstance) string {
 	return table
 }
 
-// renderECSServiceConfig formats fields ListECSServices already fetched, plus
-// two extra AWS calls layered on top: Container Insights utilization (gen-checked,
-// best-effort) and per-target-group target health (distinct from ECS's own
-// RUNNING/PENDING task state — a target can be draining or failing health
-// checks while its task still shows RUNNING).
+// renderECSServiceConfig formats fields ListECSServices already fetched, plus two extra AWS calls layered on top: Container Insights utilization (gen-checked, best-effort) and per-target-group target health (distinct from ECS's own
+// RUNNING/PENDING task state — a target can be draining or failing health checks while its task still shows RUNNING).
 func (gui *Gui) renderECSServiceConfig(row *ecsRow) tasks.TaskFunc {
 	s := row.Service
 	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
@@ -364,16 +351,11 @@ func formatHealthReason(reason string) string {
 	return " (" + reason + ")"
 }
 
-// ecsCodeDeployControllerType is the AWS-defined DeploymentController.Type
-// value for services whose deployments are driven by CodeDeploy (blue/green),
-// as opposed to "ECS" (rolling) or "EXTERNAL".
+// ecsCodeDeployControllerType is the AWS-defined DeploymentController.Type value for services whose deployments are driven by CodeDeploy (blue/green), as opposed to "ECS" (rolling) or "EXTERNAL".
 const ecsCodeDeployControllerType = "CODE_DEPLOY"
 
-// renderECSServiceDeployments formats the deployment table plus the circuit
-// breaker/rollback config (free, already on the ListECSServices-fetched
-// ECSService) and, only for CODE_DEPLOY-controlled services, one extra
-// gen-checked AWS lookup for the CodeDeploy application/deployment-group
-// driving the blue/green rollout.
+// renderECSServiceDeployments formats the deployment table plus the circuit breaker/rollback config (free, already on the ListECSServices-fetched
+// ECSService) and, only for CODE_DEPLOY-controlled services, one extra gen-checked AWS lookup for the CodeDeploy application/deployment-group driving the blue/green rollout.
 func (gui *Gui) renderECSServiceDeployments(row *ecsRow) tasks.TaskFunc {
 	s := row.Service
 	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
@@ -471,8 +453,7 @@ func (gui *Gui) renderECSServiceEvents(row *ecsRow) tasks.TaskFunc {
 	})
 }
 
-// renderECSServiceScaling fetches the service's Application Auto Scaling
-// registration (min/max desired count + policies), read-only, gen-checked.
+// renderECSServiceScaling fetches the service's Application Auto Scaling registration (min/max desired count + policies), read-only, gen-checked.
 func (gui *Gui) renderECSServiceScaling(row *ecsRow) tasks.TaskFunc {
 	s := row.Service
 	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
@@ -523,8 +504,7 @@ func formatScalingMetricSuffix(metric string) string {
 	return " (" + metric + ")"
 }
 
-// renderECSTaskConfig is a pure format of the ECSTaskConfig + containers +
-// attachments ListECSTasks already fetched — no extra AWS call needed.
+// renderECSTaskConfig is a pure format of the ECSTaskConfig + containers + attachments ListECSTasks already fetched — no extra AWS call needed.
 func (gui *Gui) renderECSTaskConfig(row *ecsRow) tasks.TaskFunc {
 	return gui.NewSimpleRenderStringTask(func() string {
 		return formatECSTaskConfig(row.Task)
@@ -579,12 +559,8 @@ func formatECSTaskConfig(t *aws.ECSTask) string {
 	return out
 }
 
-// renderECSTaskDefDiff browses a task definition family's revisions and diffs
-// the given revision against the one immediately before it (contract §2.10
-// MEDIUM parity: "rollback/root-cause"). Only current-vs-previous is diffed —
-// ponytail: an interactive two-revision picker needs a selectable list UI this
-// panel framework doesn't have yet, add if a diff other than current-vs-previous
-// is asked for.
+// renderECSTaskDefDiff browses a task definition family's revisions and diffs the given revision against the one immediately before it (contract §2.10
+// MEDIUM parity: "rollback/root-cause"). Only current-vs-previous is diffed — ponytail: an interactive two-revision picker needs a selectable list UI this panel framework doesn't have yet, add if a diff other than current-vs-previous is asked for.
 func (gui *Gui) renderECSTaskDefDiff(taskDefArn string) tasks.TaskFunc {
 	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
 		gen := gui.Gen
@@ -649,8 +625,7 @@ func formatECSTaskDefDiff(family string, revisions []aws.ECSTaskDefinitionRevisi
 	return out
 }
 
-// diffTaskDefinitions reports the container image/cpu/mem/env changes between
-// two task definition revisions (a = older, b = newer).
+// diffTaskDefinitions reports the container image/cpu/mem/env changes between two task definition revisions (a = older, b = newer).
 func diffTaskDefinitions(a, b *aws.ECSTaskDefinitionDetail) []string {
 	var lines []string
 	if a.CPU != b.CPU {
@@ -737,15 +712,13 @@ func diffEnv(container string, a, b map[string]string) []string {
 	return lines
 }
 
-// renderECSTaskLogs tails CloudWatch logs every 5s (contract §2.10) via the
-// gui-level NewTickerTask (ui/tasks_adapter.go); gen is checked on every tick so
-// a stale profile's task stops overwriting the main view mid-tail.
+// renderECSTaskLogs tails CloudWatch logs every 5s (contract §2.10) via the gui-level NewTickerTask (ui/tasks_adapter.go); gen is checked on every tick so a stale profile's task stops overwriting the main view mid-tail.
 func (gui *Gui) renderECSTaskLogs(row *ecsRow) tasks.TaskFunc {
 	cluster := gui.ecsDrill.cluster
 	taskArn := row.Task.Arn
 
 	return gui.NewTickerTask(TickerTaskOpts{
-		Duration:   5 * time.Second,
+		Duration:   config.RefreshInterval(gui.Config.User.Refresh.ECSLogsSeconds, 5),
 		Before:     func(ctx context.Context) { gui.clearMainView() },
 		Autoscroll: true,
 		Wrap:       true,
@@ -797,10 +770,7 @@ func formatECSLogStreams(streams []aws.ECSLogStream) string {
 	return out
 }
 
-// ecsDrillDown computes the next drill state + panel title from the current
-// state given the selected row's cluster/service name. Pure (no Gui) so it's
-// unit-testable without a running gocui backend. Callers guard the
-// ecsLevelTasks case themselves (enter at the deepest level focuses main instead).
+// ecsDrillDown computes the next drill state + panel title from the current state given the selected row's cluster/service name. Pure (no Gui) so it's unit-testable without a running gocui backend. Callers guard the ecsLevelTasks case themselves (enter at the deepest level focuses main instead).
 func ecsDrillDown(state ecsDrillState, clusterName, serviceName string) (ecsDrillState, string) {
 	switch state.level {
 	case ecsLevelClusters:
@@ -814,9 +784,7 @@ func ecsDrillDown(state ecsDrillState, clusterName, serviceName string) (ecsDril
 	}
 }
 
-// ecsDrillUp computes the popped-one-level drill state + panel title. Callers
-// guard the ecsLevelClusters case themselves (esc there falls through to the
-// global escape handler instead).
+// ecsDrillUp computes the popped-one-level drill state + panel title. Callers guard the ecsLevelClusters case themselves (esc there falls through to the global escape handler instead).
 func ecsDrillUp(state ecsDrillState) (ecsDrillState, string) {
 	switch state.level {
 	case ecsLevelTasks:
@@ -829,10 +797,7 @@ func ecsDrillUp(state ecsDrillState) (ecsDrillState, string) {
 	}
 }
 
-// handleECSDrillDown is the "ecs" view's enter override (registered in
-// keybindings.go ahead of the generic side-panel enter loop): drills one level
-// deeper instead of focusing the main panel, except at the deepest level where
-// it behaves like every other side panel.
+// handleECSDrillDown is the "ecs" view's enter override (registered in keybindings.go ahead of the generic side-panel enter loop): drills one level deeper instead of focusing the main panel, except at the deepest level where it behaves like every other side panel.
 func (gui *Gui) handleECSDrillDown(g *gocui.Gui, v *gocui.View) error {
 	if gui.ecsDrill.level == ecsLevelTasks {
 		return gui.handleEnterMain(g, v)
@@ -850,8 +815,7 @@ func (gui *Gui) handleECSDrillDown(g *gocui.Gui, v *gocui.View) error {
 	return gui.drillECS()
 }
 
-// handleECSEscape is the "ecs" view's esc override: pops one drill level
-// before falling through to the global esc handler at the top level.
+// handleECSEscape is the "ecs" view's esc override: pops one drill level before falling through to the global esc handler at the top level.
 func (gui *Gui) handleECSEscape(g *gocui.Gui, v *gocui.View) error {
 	if gui.ecsDrill.level == ecsLevelClusters {
 		return gui.escape()
@@ -864,12 +828,10 @@ func (gui *Gui) handleECSEscape(g *gocui.Gui, v *gocui.View) error {
 	return gui.drillECS()
 }
 
-// drillECS clears the panel's cached rows and re-selects the top line before
-// kicking off the async, gen-checked load for the current drill level.
+// drillECS clears the panel's cached rows and re-selects the top line before kicking off the async, gen-checked load for the current drill level.
 func (gui *Gui) drillECS() error {
 	gui.Panels.ECS.SetSelectedLineIdx(0)
-	// The tab set differs per drill level (cluster/service/task); drop any
-	// index carried over from the previous level's tabs.
+	// The tab set differs per drill level (cluster/service/task); drop any index carried over from the previous level's tabs.
 	gui.Panels.ECS.SetMainTabIndex(0)
 	gui.Panels.ECS.SetItems(nil)
 	if err := gui.Panels.ECS.RerenderList(); err != nil {

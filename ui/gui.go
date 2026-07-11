@@ -63,9 +63,7 @@ type Gui struct {
 	// secretsShowDeleted toggles whether to list deleted/scheduled-for-deletion secrets.
 	secretsShowDeleted bool
 
-	// throttledRefresh debounces refresh() so a burst of triggers (repeated R/r
-	// keypresses, a profile switch landing mid-refresh) collapses into one AWS
-	// reload per 50ms window (contract §2.17).
+	// throttledRefresh debounces refresh() so a burst of triggers (repeated R/r keypresses, a profile switch landing mid-refresh) collapses into one AWS reload per 50ms window (contract §2.17).
 	throttledRefresh *throttle
 }
 
@@ -123,10 +121,17 @@ const (
 	SCREEN_FULL
 )
 
-// getScreenMode resolves the initial screen mode.
-// ponytail: hardcoded to normal until s6-user-config exists; then read cfg.Gui.ScreenMode ("normal"|"half"|"fullscreen").
-func getScreenMode(_ *config.Config) WindowMaximisation {
-	return SCREEN_NORMAL
+// getScreenMode resolves the initial screen mode from cfg.User.Gui.ScreenMode
+// ("normal"|"half"|"fullscreen"); an empty or unrecognized value falls back to normal.
+func getScreenMode(cfg *config.Config) WindowMaximisation {
+	switch cfg.User.Gui.ScreenMode {
+	case "half":
+		return SCREEN_HALF
+	case "fullscreen":
+		return SCREEN_FULL
+	default:
+		return SCREEN_NORMAL
+	}
 }
 
 // NewGui builds a new gui handler. Run() (s2-gui-core-viewsb) starts the mainloop.
@@ -153,9 +158,7 @@ func NewGui(cfg *config.Config, client *aws.Client, errorChan chan error) (*Gui,
 	return gui, nil
 }
 
-// panelReloaders pairs each side panel's view name with its AWS-backed reload
-// func, shared by refresh() (all panels) and refreshFocusedPanel() (r key,
-// one panel).
+// panelReloaders pairs each side panel's view name with its AWS-backed reload func, shared by refresh() (all panels) and refreshFocusedPanel() (r key, one panel).
 func (gui *Gui) panelReloaders() map[string]func() error {
 	return map[string]func() error{
 		"profile": gui.refreshProfile,
@@ -168,12 +171,7 @@ func (gui *Gui) panelReloaders() map[string]func() error {
 	}
 }
 
-// refresh reloads every side panel from AWS concurrently (goroutine per
-// panel, upstream gui.go:298 style); each load func gen-checks its own result
-// before applying it, so a superseded profile switch mid-flight is dropped
-// like any other async completion (contract §2.17). Called at startup, after
-// a profile switch, and by the R/r manual-refresh keys, always through
-// gui.throttledRefresh so bursts collapse into one reload.
+// refresh reloads every side panel from AWS concurrently (goroutine per panel, upstream gui.go:298 style); each load func gen-checks its own result before applying it, so a superseded profile switch mid-flight is dropped like any other async completion (contract §2.17). Called at startup, after a profile switch, and by the R/r manual-refresh keys, always through gui.throttledRefresh so bursts collapse into one reload.
 func (gui *Gui) refresh() {
 	for _, reload := range gui.panelReloaders() {
 		reload := reload
@@ -181,8 +179,7 @@ func (gui *Gui) refresh() {
 	}
 }
 
-// ShouldRefresh reports whether the main panel needs re-rendering for this context
-// key (i.e. the selected item/tab changed), recording the new key when it does.
+// ShouldRefresh reports whether the main panel needs re-rendering for this context key (i.e. the selected item/tab changed), recording the new key when it does.
 func (gui *Gui) ShouldRefresh(key string) bool {
 	if gui.State.Panels.Main.ObjectKey == key {
 		return false
@@ -216,9 +213,7 @@ func (gui *Gui) goEvery(interval time.Duration, function func() error) {
 	}()
 }
 
-// Run sets up the gocui backend (color scheme, error-panel drain, layout
-// managers, views, keybindings), focuses the initial view, and blocks on the
-// gocui main loop until quit.
+// Run sets up the gocui backend (color scheme, error-panel drain, layout managers, views, keybindings), focuses the initial view, and blocks on the gocui main loop until quit.
 func (gui *Gui) Run() error {
 	defer gui.taskManager.Close()
 
@@ -231,8 +226,7 @@ func (gui *Gui) Run() error {
 	}
 	defer g.Close()
 
-	// ponytail: mouse hardcoded on until s6-user-config adds Gui.IgnoreMouseEvents.
-	g.Mouse = true
+	g.Mouse = !gui.Config.User.Gui.IgnoreMouseEvents
 
 	gui.g = g
 

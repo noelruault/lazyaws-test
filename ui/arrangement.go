@@ -1,7 +1,6 @@
 // arrangement.go — the lazyaws port of lazydocker's pkg/gui/arrangement.go (MIT, © 2018 Jesse Duffield).
 //
-// Uses the boxlayout package, along with app state, to arrange the side panels,
-// main panel and bottom info line on screen.
+// Uses the boxlayout package, along with app state, to arrange the side panels, main panel and bottom info line on screen.
 package ui
 
 import (
@@ -9,20 +8,11 @@ import (
 	"github.com/mattn/go-runewidth"
 	"github.com/samber/lo"
 
+	"github.com/noelruault/lazyaws/config"
 	"github.com/noelruault/lazyaws/ui/utils"
 )
 
 const infoSectionPadding = " "
-
-// ponytail: hardcoded until s6-user-config adds UserConfig.Gui.{SidePanelWidth,ShowBottomLine,ExpandFocusedSidePanel}.
-// sidePanelWidthRatio is a var (not const) so 1/sidePanelWidthRatio truncates at
-// runtime like upstream's config-driven ratio, instead of failing as an inexact constant conversion.
-var sidePanelWidthRatio = 0.333
-
-const (
-	showBottomLine         = true
-	expandFocusedSidePanel = true
-)
 
 func (gui *Gui) getWindowDimensions(informationStr string, appStatus string) map[string]boxlayout.Dimensions {
 	minimumHeight := 9
@@ -40,7 +30,7 @@ func (gui *Gui) getWindowDimensions(informationStr string, appStatus string) map
 		sidePanelsDirection = boxlayout.ROW
 	}
 
-	showInfoSection := showBottomLine || gui.State.Filter.active
+	showInfoSection := gui.Config.User.Gui.ShowBottomLine || gui.State.Filter.active
 	infoSectionSize := 0
 	if showInfoSection {
 		infoSectionSize = 1
@@ -75,13 +65,16 @@ func (gui *Gui) getWindowDimensions(informationStr string, appStatus string) map
 	return boxlayout.ArrangeWindows(root, 0, 0, width, height)
 }
 
-// getMidSectionWeights decides how the side column and main panel split the
-// available width, honoring the current screen mode (SCREEN_HALF/SCREEN_FULL).
+// getMidSectionWeights decides how the side column and main panel split the available width, honoring the current screen mode (SCREEN_HALF/SCREEN_FULL).
 func (gui *Gui) getMidSectionWeights() (int, int) {
 	currentWindow := gui.currentStaticViewName()
 
-	// sidePanelWidthRatio is a ratio (e.g. .333 -> weight 1 against 2)
-	mainSectionWeight := int(1/sidePanelWidthRatio) - 1
+	// SidePanelWidth is a ratio (e.g. .333 -> weight 1 against 2)
+	ratio := gui.Config.User.Gui.SidePanelWidth
+	if ratio <= 0 {
+		ratio = config.DefaultUserConfig().Gui.SidePanelWidth
+	}
+	mainSectionWeight := int(1/ratio) - 1
 	sideSectionWeight := 1
 
 	if currentWindow == "main" && gui.State.ScreenMode == SCREEN_FULL {
@@ -140,22 +133,18 @@ func (gui *Gui) infoSectionChildren(informationStr string, appStatus string) []*
 	return result
 }
 
-// sidePanelChildren is a boxlayout.ConditionalChildren callback: it reads the
-// live side-panel names + focus state off gui and delegates the pure box-tree
-// arithmetic to sidePanelBoxes (kept separate so it's testable without a *Gui).
+// sidePanelChildren is a boxlayout.ConditionalChildren callback: it reads the live side-panel names + focus state off gui and delegates the pure box-tree arithmetic to sidePanelBoxes (kept separate so it's testable without a *Gui).
 func (gui *Gui) sidePanelChildren(width int, height int) []*boxlayout.Box {
-	return sidePanelBoxes(gui.sideViewNames(), gui.currentSideViewName(), gui.State.ScreenMode, height)
+	return sidePanelBoxes(gui.sideViewNames(), gui.currentSideViewName(), gui.State.ScreenMode, height, gui.Config.User.Gui.ExpandFocusedSidePanel)
 }
 
-// sidePanelBoxes decides the size/weight of each side panel box for the given
-// terminal height and screen mode:
+// sidePanelBoxes decides the size/weight of each side panel box for the given terminal height and screen mode:
 //   - SCREEN_FULL/SCREEN_HALF: only the focused panel is visible (full height)
-//   - height >= 28: normal mode, optionally with an accordion (focused panel weight 2)
+//   - height >= 28: normal mode, optionally with an accordion (focused panel weight 2, gated on expandFocusedSidePanel)
 //   - height < 28: squashed mode, unfocused panels shrink to 1-3 rows
 //
-// The profile panel behaves like upstream's project panel: fixed Size 3 when
-// unfocused, expanding to Weight 2 when focused, in normal (non-squashed) mode.
-func sidePanelBoxes(sideWindowNames []string, currentWindow string, screenMode WindowMaximisation, height int) []*boxlayout.Box {
+// The profile panel behaves like upstream's project panel: fixed Size 3 when unfocused, expanding to Weight 2 when focused, in normal (non-squashed) mode.
+func sidePanelBoxes(sideWindowNames []string, currentWindow string, screenMode WindowMaximisation, height int, expandFocusedSidePanel bool) []*boxlayout.Box {
 	if screenMode == SCREEN_FULL || screenMode == SCREEN_HALF {
 		fullHeightBox := func(window string) *boxlayout.Box {
 			if window == currentWindow {

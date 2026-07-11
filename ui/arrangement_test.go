@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/jesseduffield/lazycore/pkg/boxlayout"
+
+	"github.com/noelruault/lazyaws/config"
 )
 
 func findBox(t *testing.T, boxes []*boxlayout.Box, window string) *boxlayout.Box {
@@ -18,7 +20,7 @@ func findBox(t *testing.T, boxes []*boxlayout.Box, window string) *boxlayout.Box
 }
 
 func TestSidePanelBoxesProfileCompactWhenUnfocused(t *testing.T) {
-	boxes := sidePanelBoxes([]string{"profile", "ec2", "s3"}, "ec2", SCREEN_NORMAL, 30)
+	boxes := sidePanelBoxes([]string{"profile", "ec2", "s3"}, "ec2", SCREEN_NORMAL, 30, true)
 
 	profile := findBox(t, boxes, "profile")
 	if profile.Size != 3 || profile.Weight != 0 {
@@ -31,8 +33,17 @@ func TestSidePanelBoxesProfileCompactWhenUnfocused(t *testing.T) {
 	}
 }
 
+func TestSidePanelBoxesAccordionDisabledKeepsWeightOne(t *testing.T) {
+	boxes := sidePanelBoxes([]string{"profile", "ec2", "s3"}, "ec2", SCREEN_NORMAL, 30, false)
+
+	ec2 := findBox(t, boxes, "ec2")
+	if ec2.Weight != 1 {
+		t.Fatalf("focused panel should stay Weight:1 when accordion is disabled, got %+v", ec2)
+	}
+}
+
 func TestSidePanelBoxesProfileExpandsWhenFocused(t *testing.T) {
-	boxes := sidePanelBoxes([]string{"profile", "ec2"}, "profile", SCREEN_NORMAL, 30)
+	boxes := sidePanelBoxes([]string{"profile", "ec2"}, "profile", SCREEN_NORMAL, 30, true)
 
 	profile := findBox(t, boxes, "profile")
 	if profile.Weight != 2 || profile.Size != 0 {
@@ -41,7 +52,7 @@ func TestSidePanelBoxesProfileExpandsWhenFocused(t *testing.T) {
 }
 
 func TestSidePanelBoxesSquashedModeBelow28Rows(t *testing.T) {
-	boxes := sidePanelBoxes([]string{"profile", "ec2", "s3"}, "s3", SCREEN_NORMAL, 20)
+	boxes := sidePanelBoxes([]string{"profile", "ec2", "s3"}, "s3", SCREEN_NORMAL, 20, true)
 
 	profile := findBox(t, boxes, "profile")
 	if profile.Size != 1 {
@@ -55,7 +66,7 @@ func TestSidePanelBoxesSquashedModeBelow28Rows(t *testing.T) {
 }
 
 func TestSidePanelBoxesSquashedModeBetween21And27Rows(t *testing.T) {
-	boxes := sidePanelBoxes([]string{"profile", "ec2"}, "ec2", SCREEN_NORMAL, 25)
+	boxes := sidePanelBoxes([]string{"profile", "ec2"}, "ec2", SCREEN_NORMAL, 25, true)
 
 	profile := findBox(t, boxes, "profile")
 	if profile.Size != 3 {
@@ -64,7 +75,7 @@ func TestSidePanelBoxesSquashedModeBetween21And27Rows(t *testing.T) {
 }
 
 func TestSidePanelBoxesFullScreenModeHidesUnfocused(t *testing.T) {
-	boxes := sidePanelBoxes([]string{"profile", "ec2", "s3"}, "ec2", SCREEN_FULL, 40)
+	boxes := sidePanelBoxes([]string{"profile", "ec2", "s3"}, "ec2", SCREEN_FULL, 40, true)
 
 	ec2 := findBox(t, boxes, "ec2")
 	if ec2.Weight != 1 {
@@ -78,7 +89,8 @@ func TestSidePanelBoxesFullScreenModeHidesUnfocused(t *testing.T) {
 }
 
 func TestGetMidSectionWeightsFullScreenOnMain(t *testing.T) {
-	gui := &Gui{State: guiState{ViewStack: []string{"main"}, ScreenMode: SCREEN_FULL}}
+	cfg := &config.Config{User: config.DefaultUserConfig()}
+	gui := &Gui{Config: cfg, State: guiState{ViewStack: []string{"main"}, ScreenMode: SCREEN_FULL}}
 
 	side, main := gui.getMidSectionWeights()
 	if side != 0 || main != 1 {
@@ -87,7 +99,8 @@ func TestGetMidSectionWeightsFullScreenOnMain(t *testing.T) {
 }
 
 func TestGetMidSectionWeightsHalfScreen(t *testing.T) {
-	gui := &Gui{State: guiState{ViewStack: []string{"ec2"}, ScreenMode: SCREEN_HALF}}
+	cfg := &config.Config{User: config.DefaultUserConfig()}
+	gui := &Gui{Config: cfg, State: guiState{ViewStack: []string{"ec2"}, ScreenMode: SCREEN_HALF}}
 
 	side, main := gui.getMidSectionWeights()
 	if side != 1 || main != 1 {

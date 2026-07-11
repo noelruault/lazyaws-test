@@ -1,6 +1,5 @@
 // ec2_panel.go — the EC2 side panel (contract §2.11 core scope). Unlike ECS,
-// EC2 is a flat list — no drill levels, so this follows profile_panel.go's
-// shape rather than ecs_panel.go's.
+// EC2 is a flat list — no drill levels, so this follows profile_panel.go's shape rather than ecs_panel.go's.
 package ui
 
 import (
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/noelruault/lazyaws/apps/aws"
+	"github.com/noelruault/lazyaws/config"
 	"github.com/noelruault/lazyaws/ui/panels"
 	"github.com/noelruault/lazyaws/ui/presentation"
 	"github.com/noelruault/lazyaws/ui/tasks"
@@ -55,9 +55,7 @@ func (gui *Gui) getEC2Panel() *panels.SideListPanel[*aws.Instance] {
 	}
 }
 
-// loadEC2List fetches instances off the UI thread (WithWaitingStatus),
-// dropping the result if a profile switch superseded it (gui.Gen check)
-// while the AWS call was in flight.
+// loadEC2List fetches instances off the UI thread (WithWaitingStatus), dropping the result if a profile switch superseded it (gui.Gen check) while the AWS call was in flight.
 func (gui *Gui) loadEC2List() error {
 	if gui.Client == nil {
 		return nil
@@ -86,8 +84,7 @@ func (gui *Gui) loadEC2List() error {
 	})
 }
 
-// renderEC2Config fetches full instance detail (network interfaces, IAM
-// profile, security groups, block devices) plus ASG membership, gen-checked.
+// renderEC2Config fetches full instance detail (network interfaces, IAM profile, security groups, block devices) plus ASG membership, gen-checked.
 func (gui *Gui) renderEC2Config(inst *aws.Instance) tasks.TaskFunc {
 	id := inst.ID
 	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
@@ -104,8 +101,7 @@ func (gui *Gui) renderEC2Config(inst *aws.Instance) tasks.TaskFunc {
 			return
 		}
 
-		// ASG membership is best-effort: "n/a" (not an error) when the AutoScaling
-		// client errors or the instance simply isn't part of any group.
+		// ASG membership is best-effort: "n/a" (not an error) when the AutoScaling client errors or the instance simply isn't part of any group.
 		asg, _ := gui.Client.GetInstanceASGMembership(fetchCtx, id)
 		if gen != gui.Gen {
 			return
@@ -165,15 +161,13 @@ func formatEC2Config(d *aws.InstanceDetails, asg *aws.ASGMembership) string {
 	return out
 }
 
-// renderEC2Status fetches instance health + scheduled events plus CloudWatch
-// alarms, console output, and screenshot tied to this instance, gen-checked.
+// renderEC2Status fetches instance health + scheduled events plus CloudWatch alarms, console output, and screenshot tied to this instance, gen-checked.
 // Auto-refreshes every 10s while the tab is visible (contract §2.17) via
-// NewTickerTask — canceled automatically by TaskManager when the tab loses
-// focus, same mechanism as the ECS Logs tab's 5s tail.
+// NewTickerTask — canceled automatically by TaskManager when the tab loses focus, same mechanism as the ECS Logs tab's 5s tail.
 func (gui *Gui) renderEC2Status(inst *aws.Instance) tasks.TaskFunc {
 	id := inst.ID
 	return gui.NewTickerTask(TickerTaskOpts{
-		Duration: 10 * time.Second,
+		Duration: config.RefreshInterval(gui.Config.User.Refresh.EC2StatusSeconds, 10),
 		Before:   func(ctx context.Context) { gui.clearMainView() },
 		Func: func(ctx context.Context, notifyStopped chan struct{}) {
 			gen := gui.Gen
@@ -189,8 +183,7 @@ func (gui *Gui) renderEC2Status(inst *aws.Instance) tasks.TaskFunc {
 				return
 			}
 
-			// Alarms, console output, and screenshot are best-effort: errors don't blank
-			// out the status/scheduled-events we already have.
+			// Alarms, console output, and screenshot are best-effort: errors don't blank out the status/scheduled-events we already have.
 			alarms, _ := gui.Client.GetInstanceAlarms(fetchCtx, id)
 			consoleOutput, _ := gui.Client.GetConsoleOutput(fetchCtx, id)
 			consoleScreenshot, _ := gui.Client.GetConsoleScreenshot(fetchCtx, id)
@@ -242,13 +235,12 @@ func formatEC2Status(s *aws.InstanceStatus, alarms []aws.InstanceAlarm, consoleO
 	return out
 }
 
-// renderEC2Metrics fetches plain-number CPU/network/disk CloudWatch metrics,
-// gen-checked (asciigraph rendering is a later polish, not v1 scope).
+// renderEC2Metrics fetches plain-number CPU/network/disk CloudWatch metrics, gen-checked (asciigraph rendering is a later polish, not v1 scope).
 // Auto-refreshes every 10s while the tab is visible (contract §2.17).
 func (gui *Gui) renderEC2Metrics(inst *aws.Instance) tasks.TaskFunc {
 	id := inst.ID
 	return gui.NewTickerTask(TickerTaskOpts{
-		Duration: 10 * time.Second,
+		Duration: config.RefreshInterval(gui.Config.User.Refresh.EC2StatusSeconds, 10),
 		Before:   func(ctx context.Context) { gui.clearMainView() },
 		Func: func(ctx context.Context, notifyStopped chan struct{}) {
 			gen := gui.Gen
@@ -293,9 +285,7 @@ func formatByteCount(b float64) string {
 	return fmt.Sprintf("%.1f %ciB", b/div, "KMGTPE"[exp])
 }
 
-// renderEC2Storage re-fetches instance detail for its EBS volumes, then lists
-// each volume's snapshots (best-effort — a snapshot-listing error still shows
-// the volume table rather than blanking the tab).
+// renderEC2Storage re-fetches instance detail for its EBS volumes, then lists each volume's snapshots (best-effort — a snapshot-listing error still shows the volume table rather than blanking the tab).
 // ponytail: a second GetInstanceDetails round-trip when switching from the
 // Config tab — same tradeoff ECS's cluster Config/Tags split already accepted.
 func (gui *Gui) renderEC2Storage(inst *aws.Instance) tasks.TaskFunc {
@@ -370,8 +360,7 @@ func formatEC2Storage(devices []aws.BlockDevice, snapshots []aws.VolumeSnapshot)
 	return out
 }
 
-// renderEC2Security re-fetches instance detail for its attached security
-// groups (id/name only — rule detail is deferred, contract §2.11 core scope).
+// renderEC2Security re-fetches instance detail for its attached security groups (id/name only — rule detail is deferred, contract §2.11 core scope).
 func (gui *Gui) renderEC2Security(inst *aws.Instance) tasks.TaskFunc {
 	id := inst.ID
 	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
@@ -402,8 +391,7 @@ func formatEC2Security(groups []aws.SecurityGroup) string {
 	return out
 }
 
-// renderEC2Tags is a pure format of the tags ListInstances already fetched —
-// no extra AWS call needed.
+// renderEC2Tags is a pure format of the tags ListInstances already fetched — no extra AWS call needed.
 func (gui *Gui) renderEC2Tags(inst *aws.Instance) tasks.TaskFunc {
 	tagList := inst.Tags
 	return gui.NewSimpleRenderStringTask(func() string {

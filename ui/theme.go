@@ -41,22 +41,15 @@ func GetGocuiStyle(keys []string) gocui.Attribute {
 	return attribute
 }
 
-// lazydocker's default theme (pkg/config/app_config.go). Hardcoded until s6-user-config reads these from Gui.Theme; then swap the literals for gui.Config.UserConfig.Gui.Theme.*.
-var (
-	themeActiveBorderColor   = []string{"green", "bold"}
-	themeInactiveBorderColor = []string{"default"}
-	themeOptionsTextColor    = []string{"blue"}
-)
-
 // GetOptionsPanelTextColor gets the color of the options panel text.
 func (gui *Gui) GetOptionsPanelTextColor() gocui.Attribute {
-	return GetGocuiStyle(themeOptionsTextColor)
+	return GetGocuiStyle(gui.Config.User.Gui.Theme.OptionsTextColor)
 }
 
 // SetColorScheme sets the app-wide border colors.
 func (gui *Gui) SetColorScheme() error {
-	gui.g.FgColor = GetGocuiStyle(themeInactiveBorderColor)
-	gui.g.SelFgColor = GetGocuiStyle(themeActiveBorderColor)
+	gui.g.FgColor = GetGocuiStyle(gui.Config.User.Gui.Theme.InactiveBorderColor)
+	gui.g.SelFgColor = GetGocuiStyle(gui.Config.User.Gui.Theme.ActiveBorderColor)
 	gui.g.FrameColor = gui.g.FgColor
 	gui.g.SelFrameColor = gui.g.SelFgColor
 	return nil
