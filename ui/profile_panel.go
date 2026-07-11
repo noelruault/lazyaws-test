@@ -1,6 +1,5 @@
 // profile_panel.go — the lazyaws port of lazydocker's pkg/gui/project_panel.go
-// (MIT, © 2018 Jesse Duffield), adapted: lazyaws has no docker-compose project
-// concept, so this panel drives AWS profile selection instead (contract §2.9).
+// (MIT, © 2018 Jesse Duffield), adapted: lazyaws has no docker-compose project concept, so this panel drives AWS profile selection instead (contract §2.9).
 package ui
 
 import (
@@ -53,8 +52,7 @@ func (gui *Gui) getProfilePanel() *panels.SideListPanel[string] {
 	}
 }
 
-// refreshProfile (re)loads the profile list from ~/.aws/config, preserving the
-// currently-connected profile's selection. Called once at startup by Gui.Run()
+// refreshProfile (re)loads the profile list from ~/.aws/config, preserving the currently-connected profile's selection. Called once at startup by Gui.Run()
 // (s2-gui-core-viewsb) and after every successful profile switch;
 // s6-refresh-strategy wires R/r to it later.
 func (gui *Gui) refreshProfile() error {
@@ -72,9 +70,7 @@ func (gui *Gui) refreshProfile() error {
 	return gui.Panels.Profile.RerenderList()
 }
 
-// handleProfileSwitch is the "profile" view's enter override (registered in
-// keybindings.go ahead of the generic side-panel enter loop): committing on a
-// profile switches to it instead of focusing the main panel.
+// handleProfileSwitch is the "profile" view's enter override (registered in keybindings.go ahead of the generic side-panel enter loop): committing on a profile switches to it instead of focusing the main panel.
 func (gui *Gui) handleProfileSwitch(g *gocui.Gui, v *gocui.View) error {
 	profile, err := gui.Panels.Profile.GetSelectedItem()
 	if err != nil {
@@ -83,10 +79,7 @@ func (gui *Gui) handleProfileSwitch(g *gocui.Gui, v *gocui.View) error {
 	return gui.switchProfile(profile)
 }
 
-// switchProfile is the profile-switch flow (contract §2.9): bump gui.Gen so
-// in-flight results from the superseded client are dropped on arrival, connect
-// off the UI thread via WithWaitingStatus, then on success swap the client and
-// reset dependent panel state. On failure the old client/state are left as-is.
+// switchProfile is the profile-switch flow (contract §2.9): bump gui.Gen so in-flight results from the superseded client are dropped on arrival, connect off the UI thread via WithWaitingStatus, then on success swap the client and reset dependent panel state. On failure the old client/state are left as-is.
 func (gui *Gui) switchProfile(profile string) error {
 	gui.Gen++
 	gen := gui.Gen
@@ -100,25 +93,26 @@ func (gui *Gui) switchProfile(profile string) error {
 			return err
 		}
 
-		if gen != gui.Gen {
-			// A later switch superseded this one while we were connecting.
-			return nil
-		}
-
-		gui.Client = client
-		gui.CurrentProfile = profile
-		gui.resetDependentPanelState()
-
-		gui.throttledRefresh.Trigger()
-		return nil
+		return gui.applyProfileSwitch(gen, profile, client)
 	})
 }
 
-// resetDependentPanelState clears every OTHER side panel's items on a profile
-// switch (contract §2.9: "reset ALL panel state"). The profile panel itself is
-// untouched — refreshProfile() re-renders it to reflect the new current profile.
-// ponytail: EKS/ECR are nil until their tickets (s5) construct them, so those
-// checks are no-ops today.
+// applyProfileSwitch commits a completed profile connection unless a later switch has already superseded it (gen != gui.Gen) — the load-bearing stale-generation-drop guard: every async completion checks msg.gen == gui.Gen before applying its result, so a slow connection landing after a newer switch never clobbers the newer profile's state.
+func (gui *Gui) applyProfileSwitch(gen int, profile string, client *aws.Client) error {
+	if gen != gui.Gen {
+		return nil
+	}
+
+	gui.Client = client
+	gui.CurrentProfile = profile
+	gui.resetDependentPanelState()
+
+	gui.throttledRefresh.Trigger()
+	return nil
+}
+
+// resetDependentPanelState clears every OTHER side panel's items on a profile switch (contract §2.9: "reset ALL panel state"). The profile panel itself is untouched — refreshProfile() re-renders it to reflect the new current profile.
+// ponytail: EKS/ECR are nil until their tickets (s5) construct them, so those checks are no-ops today.
 func (gui *Gui) resetDependentPanelState() {
 	gui.State.Panels.Main.ObjectKey = ""
 
@@ -156,10 +150,7 @@ func (gui *Gui) renderProfileCredentials(profile string) tasks.TaskFunc {
 			"Account ID: " + orNone(gui.Client.GetAccountID()),
 			"Region: " + orNone(gui.Client.GetRegion()),
 		}
-		// ponytail: cache state + expiry live in ~/.lazyaws/session, but apps/aws
-		// doesn't export a reader for it yet (session.go's cachedSession/
-		// loadCachedSession are private) — deferred to a backend ticket rather
-		// than reaching into apps/aws from here (spec.md: apps/aws stays as-is).
+		// ponytail: cache state + expiry live in ~/.lazyaws/session, but apps/aws doesn't export a reader for it yet (session.go's cachedSession/ loadCachedSession are private) — deferred to a backend ticket rather than reaching into apps/aws from here (spec.md: apps/aws stays as-is).
 		return strings.Join(lines, "\n")
 	})
 }
@@ -177,8 +168,7 @@ func orNone(s string) string {
 	return s
 }
 
-// readAWSConfigSection returns the raw ~/.aws/config section for profile,
-// header included ("[default]" or "[profile <name>]" per the AWS CLI format).
+// readAWSConfigSection returns the raw ~/.aws/config section for profile, header included ("[default]" or "[profile <name>]" per the AWS CLI format).
 func readAWSConfigSection(profile string) string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -217,8 +207,7 @@ func readAWSConfigSection(profile string) string {
 	return strings.Join(section, "\n")
 }
 
-// listAWSProfiles returns the sorted, deduplicated profile names found as
-// section headers in ~/.aws/config (both "[name]" and "[profile name]" forms).
+// listAWSProfiles returns the sorted, deduplicated profile names found as section headers in ~/.aws/config (both "[name]" and "[profile name]" forms).
 func listAWSProfiles() []string {
 	home, err := os.UserHomeDir()
 	if err != nil {
