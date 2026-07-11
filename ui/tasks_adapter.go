@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/jesseduffield/gocui"
 	"github.com/noelruault/lazyaws/ui/tasks"
 )
 
@@ -48,9 +49,13 @@ func (gui *Gui) NewSimpleRenderStringTask(getContent func() string) tasks.TaskFu
 
 func (gui *Gui) NewTask(opts TaskOpts) tasks.TaskFunc {
 	return func(ctx context.Context) {
-		mainView := gui.Views.Main
-		mainView.Autoscroll = opts.Autoscroll
-		mainView.Wrap = opts.Wrap
+		// f(ctx) runs on TaskManager's own background goroutine (ui/tasks/tasks.go), so these view-field writes must go through g.Update like every other view mutation, or they race the render loop.
+		gui.g.Update(func(*gocui.Gui) error {
+			mainView := gui.Views.Main
+			mainView.Autoscroll = opts.Autoscroll
+			mainView.Wrap = opts.Wrap
+			return nil
+		})
 
 		opts.Func(ctx)
 	}

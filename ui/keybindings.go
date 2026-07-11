@@ -83,18 +83,19 @@ func (gui *Gui) handleRefreshAll() error {
 }
 
 // refreshFocusedPanel is the "r" manual refresh (contract §2.17): reloads
-// just the currently focused side panel from AWS. No-op when a popup or the
-// main panel has focus.
+// just the currently focused side panel from AWS, throttled per-panel so a
+// mashed key collapses into one reload per 50ms window (same as "R").
+// No-op when a popup or the main panel has focus.
 func (gui *Gui) refreshFocusedPanel() error {
 	panel, ok := gui.currentSidePanel()
 	if !ok {
 		return nil
 	}
-	reload, ok := gui.panelReloaders()[panel.GetView().Name()]
+	t, ok := gui.panelThrottles[panel.GetView().Name()]
 	if !ok {
 		return nil
 	}
-	go func() { _ = reload() }()
+	t.Trigger()
 	return nil
 }
 

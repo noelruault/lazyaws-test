@@ -65,6 +65,9 @@ type Gui struct {
 
 	// throttledRefresh debounces refresh() so a burst of triggers (repeated R/r keypresses, a profile switch landing mid-refresh) collapses into one AWS reload per 50ms window (contract §2.17).
 	throttledRefresh *throttle
+
+	// panelThrottles gives refreshFocusedPanel (the "r" key) the same 50ms-burst-collapse behavior as throttledRefresh, one throttle per panelReloaders() entry so mashing "r" doesn't fire an unbounded goroutine per keypress.
+	panelThrottles map[string]*throttle
 }
 
 // Panels holds one SideListPanel per side view, plus the menu popup.
@@ -154,6 +157,11 @@ func NewGui(cfg *config.Config, client *aws.Client, errorChan chan error) (*Gui,
 		Client:        client,
 	}
 	gui.throttledRefresh = newThrottle(50*time.Millisecond, gui.refresh)
+	gui.panelThrottles = make(map[string]*throttle)
+	for name, reload := range gui.panelReloaders() {
+		reload := reload
+		gui.panelThrottles[name] = newThrottle(50*time.Millisecond, func() { go func() { _ = reload() }() })
+	}
 
 	return gui, nil
 }

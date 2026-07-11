@@ -236,11 +236,15 @@ func (gui *Gui) renderPanelOptions() error {
 	return gui.renderGlobalOptions()
 }
 
+// clearMainView is called from NewTickerTask's Before hook, which runs on the task's own goroutine (see ui/tasks/tasks.go) — g.Update-wrapped so the view mutation doesn't race the render loop.
 func (gui *Gui) clearMainView() {
-	mainView := gui.Views.Main
-	mainView.Clear()
-	_ = mainView.SetOrigin(0, 0)
-	_ = mainView.SetCursor(0, 0)
+	gui.g.Update(func(*gocui.Gui) error {
+		mainView := gui.Views.Main
+		mainView.Clear()
+		_ = mainView.SetOrigin(0, 0)
+		_ = mainView.SetCursor(0, 0)
+		return nil
+	})
 }
 
 func (gui *Gui) nextScreenMode() error {

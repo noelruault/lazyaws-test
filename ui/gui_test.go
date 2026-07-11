@@ -81,3 +81,22 @@ func TestGuiHeadlessSmoke(t *testing.T) {
 		t.Errorf("missing side panels: %v", expectedNames)
 	}
 }
+
+// TestNewGuiPanelThrottlesCoverAllReloaders guards refreshFocusedPanel's ("r" key) per-panel throttle lookup: every panelReloaders() entry needs a matching panelThrottles entry or the "r" key silently no-ops for that panel.
+func TestNewGuiPanelThrottlesCoverAllReloaders(t *testing.T) {
+	cfg := &config.Config{User: config.UserConfig{Gui: config.GuiConfig{}}}
+
+	gui, err := NewGui(cfg, nil, make(chan error, 1))
+	if err != nil {
+		t.Fatalf("NewGui failed: %v", err)
+	}
+
+	for name := range gui.panelReloaders() {
+		if gui.panelThrottles[name] == nil {
+			t.Errorf("panelThrottles missing entry for panel %q", name)
+		}
+	}
+	if len(gui.panelThrottles) != len(gui.panelReloaders()) {
+		t.Errorf("panelThrottles has %d entries, want %d (one per panelReloaders key)", len(gui.panelThrottles), len(gui.panelReloaders()))
+	}
+}
