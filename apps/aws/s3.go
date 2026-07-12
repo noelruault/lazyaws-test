@@ -17,8 +17,7 @@ import (
 )
 
 // isAPIErrorCode reports whether err is an AWS API error with the given code
-// (e.g. "NoSuchBucketPolicy", "NoSuchPublicAccessBlockConfiguration") — these
-// arrive as generic smithy errors, not distinct Go types.
+// (e.g. "NoSuchBucketPolicy", "NoSuchPublicAccessBlockConfiguration") — these arrive as generic smithy errors, not distinct Go types.
 func isAPIErrorCode(err error, code string) bool {
 	var apiErr smithy.APIError
 	return errors.As(err, &apiErr) && apiErr.ErrorCode() == code
@@ -495,14 +494,12 @@ func (c *Client) CopyObject(ctx context.Context, sourceBucket, sourceKey, destBu
 	return nil
 }
 
-// s3VersionedCopySource builds the "bucket/key?versionId=..." CopySource S3
-// expects to copy a specific object version over the current one.
+// s3VersionedCopySource builds the "bucket/key?versionId=..." CopySource S3 expects to copy a specific object version over the current one.
 func s3VersionedCopySource(bucket, key, versionID string) string {
 	return fmt.Sprintf("%s/%s?versionId=%s", bucket, key, versionID)
 }
 
-// CopyObjectVersion restores a specific object version by copying it over the
-// current version — S3 has no native "restore", this is the standard trick:
+// CopyObjectVersion restores a specific object version by copying it over the current version — S3 has no native "restore", this is the standard trick:
 // a CopyObject whose CopySource names a version becomes the new current version.
 func (c *Client) CopyObjectVersion(ctx context.Context, bucketName, key, versionID string) error {
 	copySource := s3VersionedCopySource(bucketName, key, versionID)
@@ -555,8 +552,7 @@ func (c *Client) DeleteBucket(ctx context.Context, bucketName string) error {
 	return nil
 }
 
-// GetBucketPolicy retrieves the bucket policy. Returns "" (not an error) when
-// the bucket has no policy attached — S3 reports that as a NoSuchBucketPolicy
+// GetBucketPolicy retrieves the bucket policy. Returns "" (not an error) when the bucket has no policy attached — S3 reports that as a NoSuchBucketPolicy
 // API error rather than an empty success response.
 func (c *Client) GetBucketPolicy(ctx context.Context, bucketName string) (string, error) {
 	input := &s3.GetBucketPolicyInput{
@@ -719,6 +715,34 @@ func (c *Client) GetBucketLogging(ctx context.Context, bucketName string) (*Buck
 		TargetBucket: getString(result.LoggingEnabled.TargetBucket),
 		TargetPrefix: getString(result.LoggingEnabled.TargetPrefix),
 	}, nil
+}
+
+// GetBucketTagging retrieves the tag set for a bucket.
+// Returns nil (not an error) when the bucket has no tags — S3 reports that as a NoSuchTagSet API error.
+func (c *Client) GetBucketTagging(ctx context.Context, bucketName string) (map[string]string, error) {
+	input := &s3.GetBucketTaggingInput{
+		Bucket: &bucketName,
+	}
+
+	result, err := c.S3.GetBucketTagging(ctx, input)
+	if isAPIErrorCode(err, "NoSuchTagSet") {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get bucket tagging: %w", err)
+	}
+
+	if len(result.TagSet) == 0 {
+		return nil, nil
+	}
+
+	tags := make(map[string]string, len(result.TagSet))
+	for _, tag := range result.TagSet {
+		if tag.Key != nil && tag.Value != nil {
+			tags[*tag.Key] = *tag.Value
+		}
+	}
+	return tags, nil
 }
 
 // GeneratePresignedURL generates a presigned URL for an S3 object

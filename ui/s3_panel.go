@@ -1,7 +1,4 @@
-// s3_panel.go — the S3 side panel (contract §2.12 core scope). Flat list, no
-// drill levels — follows ec2_panel.go's shape. Objects tab (prefix drill,
-// download, versions/restore, presigned URL) is the mechanism-needing half,
-// split out to s5-s3-panelb.
+// s3_panel.go — the S3 side panel (contract §2.12 core scope). Flat list, no drill levels — follows ec2_panel.go's shape. Objects tab (prefix drill, download, versions/restore, presigned URL) is the mechanism-needing half, split out to s5-s3-panelb.
 package ui
 
 import (
@@ -9,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/noelruault/lazyaws/apps/aws"
@@ -49,9 +47,7 @@ func (gui *Gui) getS3Panel() *panels.SideListPanel[*aws.Bucket] {
 	}
 }
 
-// loadS3List fetches buckets off the UI thread (WithWaitingStatus), dropping
-// the result if a profile switch superseded it (gui.Gen check) while the AWS
-// call was in flight. Mirrors loadEC2List.
+// loadS3List fetches buckets off the UI thread (WithWaitingStatus), dropping the result if a profile switch superseded it (gui.Gen check) while the AWS call was in flight. Mirrors loadEC2List.
 func (gui *Gui) loadS3List() error {
 	if gui.Client == nil {
 		return nil
@@ -80,11 +76,7 @@ func (gui *Gui) loadS3List() error {
 	})
 }
 
-// renderS3Config fetches versioning, region, Block Public Access, event
-// notifications, encryption, Object Lock, multipart uploads, and server access logging
-// immediately, then renders again once GetBucketSize (a full object listing, slow on
-// large buckets) completes — a "computing…" placeholder covers the gap. Every stage is
-// gen-checked so a profile switch drops stale results.
+// renderS3Config fetches versioning, region, Block Public Access, event notifications, encryption, Object Lock, multipart uploads, and server access logging immediately, then renders again once GetBucketSize (a full object listing, slow on large buckets) completes — a "computing…" placeholder covers the gap. Every stage is gen-checked so a profile switch drops stale results.
 func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 	name := bucket.Name
 	return gui.NewTask(TaskOpts{Func: func(ctx context.Context) {
@@ -115,10 +107,11 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 		logging, _ := gui.Client.GetBucketLogging(fetchCtx, name)
 		replication, _ := gui.Client.GetBucketReplication(fetchCtx, name)
 		lifecycle, _ := gui.Client.GetBucketLifecycleConfiguration(fetchCtx, name)
+		tags, _ := gui.Client.GetBucketTagging(fetchCtx, name)
 		if gen != gui.Gen {
 			return
 		}
-		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, objectLock, uploads, logging, replication, lifecycle, "computing…"))
+		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, objectLock, uploads, logging, replication, lifecycle, tags, "computing…"))
 
 		sizeCtx, sizeCancel := context.WithTimeout(ctx, 60*time.Second)
 		defer sizeCancel()
@@ -130,11 +123,11 @@ func (gui *Gui) renderS3Config(bucket *aws.Bucket) tasks.TaskFunc {
 		if sizeErr == nil {
 			sizeStr = fmt.Sprintf("%s (%d objects)", formatByteCount(float64(size)), count)
 		}
-		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, objectLock, uploads, logging, replication, lifecycle, sizeStr))
+		gui.RenderStringMain(formatS3Config(name, versioning, region, pab, notifications, encryption, objectLock, uploads, logging, replication, lifecycle, tags, sizeStr))
 	}})
 }
 
-func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock, notifications *aws.NotificationConfig, encryption *aws.BucketEncryption, objectLock *aws.ObjectLockConfiguration, uploads []aws.S3MultipartUpload, logging *aws.BucketLogging, replication *aws.BucketReplication, lifecycle *aws.LifecycleConfiguration, size string) string {
+func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock, notifications *aws.NotificationConfig, encryption *aws.BucketEncryption, objectLock *aws.ObjectLockConfiguration, uploads []aws.S3MultipartUpload, logging *aws.BucketLogging, replication *aws.BucketReplication, lifecycle *aws.LifecycleConfiguration, tags map[string]string, size string) string {
 	out := utils.FormatMap(0, map[string]string{
 		"Name":       name,
 		"Region":     region,
@@ -273,6 +266,20 @@ func formatS3Config(name, versioning, region string, pab *aws.PublicAccessBlock,
 			} else if rule.Expiration.Date != "" {
 				out += fmt.Sprintf("    Expiration: %s\n", rule.Expiration.Date)
 			}
+		}
+	}
+
+	out += "\nTags:\n"
+	if len(tags) == 0 {
+		out += "none\n"
+	} else {
+		keys := make([]string, 0, len(tags))
+		for k := range tags {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			out += fmt.Sprintf("  %s: %s\n", k, tags[k])
 		}
 	}
 
